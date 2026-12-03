@@ -23,7 +23,8 @@ export default function Index({ loaderData }: Route.ComponentProps) {
 	return (
 		<AppShell>
 			<div className="container py-6">
-				<h1 className="text-3xl font-bold mb-6">Available Rooms</h1>
+				<h1 className="text-3xl font-bold mb-2">Belly Buddy｜一起找飯友</h1>
+				<p className="text-muted-foreground mb-6">看看目前的揪團房間，找到想一起吃飯的夥伴。</p>
 				<RoomList groups={activeGroups} />
 			</div>
 		</AppShell>
