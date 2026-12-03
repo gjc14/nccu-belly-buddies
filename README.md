@@ -1,18 +1,14 @@
 # Belly Buddy（政大揪團吃飯）
-
 Belly Buddy 是以政大學生為情境的揪團吃飯網站。使用者可瀏覽目前的飯局房間、查看餐廳、加入或管理自己的揪團，並透過電子郵件登入。這份程式碼是 [gjc14/nccu-belly-buddies](https://github.com/gjc14/nccu-belly-buddies) 的個人 fork；本 fork 的部署與資料庫應與原專案分開。
+**目前部署網址：** [nccu-belly-buddies.vercel.app](https://nccu-belly-buddies.vercel.app)（登入頁已上線；寄件服務與登入流程仍待配置驗證）。
 
 ## 技術架構
-
 - React Router v7（TypeScript、Node.js）、Tailwind CSS、shadcn/ui
 - PostgreSQL、Drizzle ORM
 - Better Auth 驗證、Resend 郵件
 - 從 Papa 範本延伸；範本的管理介面、物件儲存、Turnstile 與 AI 整合仍保留在程式碼中，部分功能需要額外服務與設定。
-
 ## 本機啟動
-
 需要 Node.js 20 以上、npm，以及**自己控制**的 PostgreSQL 資料庫。不要使用原團隊的連線字串或寄件金鑰。
-
 ```bash
 git clone https://github.com/nanachen00/nccu-belly-buddies.git
 cd nccu-belly-buddies
@@ -22,13 +18,9 @@ cp .env.example .env
 npm run db:push
 npm run dev
 ```
-
 預設在 http://localhost:5173 開啟。首頁的 loader 會查詢資料庫，因此資料庫連線與 schema 必須先備妥。`npm run db:push` 會修改目標資料庫結構，只能指向自己的資料庫。`npm run init` 還包含範本的物件儲存、管理員及其他初始化腳本；要使用這條指令，先配置相應服務並確認腳本要寫入的資料。
-
 ## 環境變數
-
 從 [.env.example](.env.example) 複製成不提交的 `.env`。在 Vercel 則於自己的專案設定中配置相同名稱。以 `VITE_` 開頭的值可能出現在瀏覽器，請勿把密碼或私密金鑰放入其中。
-
 | 名稱 | 用途 |
 | --- | --- |
 | `DATABASE_URL` | 自己的 PostgreSQL 連線字串；serverless 部署建議使用供應商的 pooled URL。 |
@@ -40,18 +32,12 @@ npm run dev
 | `VITE_TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` | 若啟用 Cloudflare Turnstile，分別填入公開 site key 與伺服器端私密 key。 |
 | `BUCKET_NAME`、`OBJECT_STORAGE_ACCESS_KEY_ID`、`OBJECT_STORAGE_SECRET_ACCESS_KEY`、`OBJECT_STORAGE_ACCOUNT_ID` | 使用範本的物件儲存／初始化功能時配置自己的 R2 資源。 |
 | `GOOGLE_GENERATIVE_AI_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY` | 只有使用範本的 AI 功能時才配置自己的金鑰。 |
-
 可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 產生 `AUTH_SECRET`。不要把 `.env`、資料庫密碼或金鑰提交到 GitHub。
-
 ## 獨立部署
-
 1. 在**自己的 Vercel 帳號／團隊**匯入 `nanachen00/nccu-belly-buddies`，確認 Git repository 指向這個 fork，不要建立到別人的 GitHub 帳號或沿用原團隊專案。
 2. 準備自己的 PostgreSQL（例如新的 Neon project），用自己的 `DATABASE_URL` 執行 `npm run db:push`。
 3. 在自己的郵件服務設定並驗證寄件網域或地址，將 `AUTH_EMAIL` 與 `RESEND_API_KEY` 設在 Vercel。一般公開測試需要可寄給測試者的已驗證寄件來源。
-4. 設定 `AUTH_SECRET`、`APP_NAME`、`VITE_BASE_URL` 等環境變數，建置後確認首頁、登入郵件、加入房間等流程。新的部署網址驗證可用後，再更新此文件與 GitHub About 網址。
-
+4. 設定 `AUTH_SECRET`、`APP_NAME`、`VITE_BASE_URL` 等環境變數，建置後確認首頁、登入郵件、加入房間等流程。部署完成後再實際測試登入郵件與加入房間。
 `npm run build` 建置、`npm run start` 啟動 Node 伺服器、`npm run typecheck` 檢查型別。部署平台需支援此 React Router 伺服器端應用；單純靜態網站託管不能執行資料庫 loader。
-
 ## 來源與授權
-
 原專案：[gjc14/nccu-belly-buddies](https://github.com/gjc14/nccu-belly-buddies)。本 fork 保留原始提交歷史與 [LICENSE](LICENSE)；這裡的開發與部署不會修改原始 repository。
