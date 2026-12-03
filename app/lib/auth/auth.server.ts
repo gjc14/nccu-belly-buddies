@@ -72,7 +72,7 @@ export const auth = betterAuth({
 					emailOTP({
 						expiresIn: otpExpireIn, // 5 minutes
 						async sendVerificationOTP({ email, otp, type }) {
-							console.log('sendVerificationOTP', email, otp, type)
+							
 							switch (type) {
 								case 'sign-in':
 									await sendSignInOTP({
