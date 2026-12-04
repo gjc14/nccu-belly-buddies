@@ -15,7 +15,7 @@ import { authClient } from '~/lib/auth/auth-client'
 import { cn } from '~/lib/utils'
 
 import type { BellyBuddyAccount } from '../../bbapp'
-import { CreateRoomForm } from './create-room-form'
+import { RoomEditor } from './room-editor'
 
 const navItems = [
 	{ url: '/', label: '找飯局' },
@@ -157,10 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 			</main>
 
 			{isCreateRoomOpen && (
-				<CreateRoomForm
-					isOpen={isCreateRoomOpen}
-					onClose={() => setIsCreateRoomOpen(false)}
-				/>
+				<RoomEditor onClose={() => setIsCreateRoomOpen(false)} />
 			)}
 		</div>
 	)

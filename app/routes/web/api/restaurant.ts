@@ -108,7 +108,11 @@ export async function action({
 
 export async function loader({ params }: Route.LoaderArgs) {
 	if (params.id === 'all')
-		return { restaurants: await db.query.restaurant.findMany() }
+		return {
+			restaurants: await db.query.restaurant.findMany({
+				orderBy: (table, { asc }) => [asc(table.name), asc(table.id)],
+			}),
+		}
 	if (!restaurantId.safeParse(params.id).success)
 		throw new Response(null, { status: 404 })
 

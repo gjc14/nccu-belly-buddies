@@ -41,7 +41,7 @@ import { hasMeetupStarted } from '~/lib/room-time'
 import type { action as submitComment } from '../../api/comment'
 import type { action as manageRoom } from '../../api/group'
 import type { action as leaveRoom } from '../../api/membership'
-import { EditRoomForm } from './edit-room-form'
+import { RoomEditor } from './room-editor'
 import type { Room } from './room-list'
 
 export function MyRoomsList({
@@ -67,7 +67,6 @@ export function MyRoomsList({
 	const [transferRoomId, setTransferRoomId] = useState<string | null>(null)
 	const [commentRoomId, setCommentRoomId] = useState<string | null>(null)
 	const [commentText, setCommentText] = useState<string>('')
-	const [editRoomOpen, setEditRoomOpen] = useState<boolean>(false)
 	const [roomToEdit, setRoomToEdit] = useState<Room | null>(null)
 
 	useActionSuccess(group.state, group.data, () => setRoomToDelete(null))
@@ -127,7 +126,6 @@ export function MyRoomsList({
 	const handleEditClick = (e: React.MouseEvent, room: Room) => {
 		e.stopPropagation() // Prevent card click
 		setRoomToEdit(room)
-		setEditRoomOpen(true)
 	}
 
 	if (rooms.length === 0) {
@@ -432,11 +430,13 @@ export function MyRoomsList({
 				</DialogContent>
 			</Dialog>
 
-			<EditRoomForm
-				isOpen={editRoomOpen}
-				onClose={() => setEditRoomOpen(false)}
-				room={roomToEdit}
-			/>
+			{roomToEdit && (
+				<RoomEditor
+					key={roomToEdit.id}
+					onClose={() => setRoomToEdit(null)}
+					room={roomToEdit}
+				/>
+			)}
 		</>
 	)
 }
