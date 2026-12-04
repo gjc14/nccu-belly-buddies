@@ -1,0 +1,399 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { PGlite } from '@electric-sql/pglite'
+import { eq } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/pglite'
+import { build } from 'esbuild'
+
+import { afterSignIn, signInPath } from '../app/lib/auth/return-to.ts'
+import * as schema from '../app/lib/db/schema/index.ts'
+
+const require = createRequire(import.meta.url)
+const root = fileURLToPath(new URL('../', import.meta.url))
+const ddl = execFileSync(
+	process.execPath,
+	[
+		fileURLToPath(
+			new URL('../node_modules/drizzle-kit/bin.cjs', import.meta.url),
+		),
+		'export',
+		'--dialect=postgresql',
+		'--schema=./app/lib/db/schema/index.ts',
+	],
+	{ cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH } },
+)
+const databaseKey = Symbol.for('belly-buddy-integration-db')
+
+const fixtures = {
+	'~/lib/db/db.server':
+		'export const db = globalThis[Symbol.for("belly-buddy-integration-db")];',
+	'~/lib/auth/auth.server': `export const auth = { api: { async getSession({ headers }) {
+    const id = headers.get('x-fixture-user');
+    return id ? { user: { id, role: id === 'admin' ? 'admin' : 'user' } } : null;
+  } } };`,
+}
+
+async function loadRoute(path) {
+	// Use the actual route and SQL. Replace only the session and database adapters.
+	const bundle = await build({
+		absWorkingDir: root,
+		entryPoints: [path],
+		write: false,
+		bundle: true,
+		packages: 'external',
+		platform: 'node',
+		format: 'cjs',
+		plugins: [
+			{
+				name: 'offline-fixtures',
+				setup(context) {
+					context.onResolve(
+						{ filter: /^~\/lib\/(auth\/auth\.server|db\/db\.server)$/ },
+						args => ({
+							path: args.path,
+							namespace: 'fixture',
+						}),
+					)
+					context.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({
+						contents: fixtures[args.path],
+					}))
+				},
+			},
+		],
+	})
+	const module = { exports: {} }
+	new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
+		require,
+		module,
+		module.exports,
+	)
+	return module.exports
+}
+
+async function openDatabase(context) {
+	const client = new PGlite()
+	context.after(() => client.close())
+	await client.exec(ddl)
+	const db = drizzle(client, { schema })
+	const now = new Date()
+	await db.insert(schema.user).values(
+		['host', 'guest', 'third', 'admin'].map(id => ({
+			id,
+			name: id,
+			email: `${id}@offline.invalid`,
+			emailVerified: true,
+			createdAt: now,
+			updatedAt: now,
+		})),
+	)
+	return { db, client }
+}
+
+test('meetup discovery, handoff, recruitment and moderation use the actual database schema', async t => {
+	const { db } = await openDatabase(t)
+	globalThis[databaseKey] = db
+	t.after(() => {
+		delete globalThis[databaseKey]
+	})
+	const [home, rooms, membership, restaurants, reports] = await Promise.all([
+		loadRoute('app/routes/web/index/route.tsx'),
+		loadRoute('app/routes/web/api/group.ts'),
+		loadRoute('app/routes/web/api/membership.ts'),
+		loadRoute('app/routes/web/api/restaurant.ts'),
+		loadRoute('app/routes/web/api/report.ts'),
+	])
+
+	const startsIn = minutes => new Date(Date.now() + minutes * 60_000)
+	const [noodles, curry] = await db
+		.insert(schema.restaurant)
+		.values([
+			{ name: '木柵手工麵', address: '指南路', cuisineType: '台式' },
+			{ name: 'Caribbean Curry', address: '指南路', cuisineType: 'Curry' },
+		])
+		.returning()
+	const [soon, later, started, unscheduled, full] = await db
+		.insert(schema.group)
+		.values([
+			{
+				name: '午餐100%自付',
+				creatorId: 'host',
+				restaurantID: noodles.id,
+				startTime: startsIn(10),
+				numofPeople: 2,
+				proposedBudget: 120,
+			},
+			{
+				name: '晚餐',
+				creatorId: 'host',
+				restaurantID: curry.id,
+				startTime: startsIn(20),
+				numofPeople: 4,
+				proposedBudget: 300,
+			},
+			{
+				name: '舊飯局',
+				creatorId: 'host',
+				startTime: startsIn(-20),
+				numofPeople: 3,
+			},
+			{
+				name: '時間未定',
+				creatorId: 'host',
+				restaurantID: noodles.id,
+				startTime: null,
+				numofPeople: 3,
+			},
+			{
+				name: '客滿',
+				creatorId: 'host',
+				startTime: startsIn(8),
+				numofPeople: 2,
+			},
+		])
+		.returning()
+	await db
+		.insert(schema.groupMember)
+		.values([
+			...[soon, later, started, unscheduled, full].map(room => ({
+				groupId: room.id,
+				userId: 'host',
+				role: 'Admin',
+			})),
+			{ groupId: full.id, userId: 'third' },
+		])
+	await db
+		.insert(schema.rating)
+		.values({ restaurantId: noodles.id, userId: 'guest', score: 4 })
+
+	const origin = 'http://offline.invalid'
+	const search = filters =>
+		home.loader({
+			request: new Request(`${origin}/?${new URLSearchParams(filters)}`, {
+				headers: { 'x-fixture-user': 'guest' },
+			}),
+		})
+	const ids = result => result.activeGroups.map(room => room.id)
+	const submit = (handler, viewer, method, id, fields = {}) =>
+		handler.action({
+			request: new Request(`${origin}/api/fixture/${id}`, {
+				method,
+				headers: { 'x-fixture-user': viewer },
+				body: new URLSearchParams(fields),
+			}),
+			params: { id },
+		})
+	const findRoom = id =>
+		db.query.group.findFirst({ where: eq(schema.group.id, id) })
+
+	await t.test(
+		'matches restaurant keywords and budget, ignores past/full rooms, and preserves safe search URLs',
+		async () => {
+			assert.deepEqual(ids(await search({})), [
+				soon.id,
+				later.id,
+				unscheduled.id,
+			])
+			assert.deepEqual(ids(await search({ q: '木柵' })), [
+				soon.id,
+				unscheduled.id,
+			])
+			assert.deepEqual(ids(await search({ q: 'curry', budget: '299' })), [])
+			assert.deepEqual(ids(await search({ q: 'curry', budget: '300' })), [
+				later.id,
+			])
+			assert.deepEqual(ids(await search({ q: '%' })), [soon.id])
+			assert.deepEqual(ids(await search({ budget: '0' })), [])
+			assert.equal(
+				(await search({ q: '木柵' })).restaurantRatings[noodles.id],
+				4,
+			)
+
+			const url = '/?q=%E6%9C%A8%E6%9F%B5&budget=200'
+			assert.equal(
+				afterSignIn(
+					new Request(origin + signInPath(new Request(origin + url))),
+				),
+				url,
+			)
+			assert.equal(
+				afterSignIn(new Request(origin + '/auth?next=%2F%2Fexample.invalid')),
+				'/',
+			)
+
+			await db.insert(schema.group).values(
+				Array.from({ length: 13 }, (_, index) => ({
+					name: `分頁飯局 ${index}`,
+					creatorId: 'host',
+					numofPeople: 5,
+					startTime: startsIn(30 + index),
+				})),
+			)
+			const first = await search({ q: '分頁飯局' })
+			assert.equal(first.activeGroups.length, 12)
+			assert.equal(first.hasNext, true)
+			assert.equal(
+				(await search({ q: '分頁飯局', page: '2' })).activeGroups.length,
+				1,
+			)
+		},
+	)
+
+	await t.test(
+		'enforces start time, transfers the host, and pauses recruiting without removing members',
+		async () => {
+			assert.match(
+				(await submit(membership, 'guest', 'POST', started.id)).err,
+				/開始時間/,
+			)
+			assert.ok((await submit(membership, 'guest', 'POST', soon.id)).msg)
+			assert.match(
+				(await submit(membership, 'third', 'POST', soon.id)).err,
+				/已滿/,
+			)
+			assert.ok(
+				(
+					await submit(rooms, 'host', 'DELETE', soon.id, {
+						action: 'assign',
+						newAdminId: 'guest',
+					})
+				).msg,
+			)
+			assert.equal((await findRoom(soon.id)).creatorId, 'guest')
+			assert.equal((await findRoom(soon.id)).status, 'active')
+
+			assert.match(
+				(await submit(rooms, 'host', 'PATCH', soon.id, { action: 'close' }))
+					.err,
+				/只有房主/,
+			)
+			assert.ok(
+				(await submit(rooms, 'guest', 'PATCH', soon.id, { action: 'close' }))
+					.msg,
+			)
+			assert.deepEqual(ids(await search({ q: '100%' })), [])
+			assert.match(
+				(await submit(membership, 'third', 'POST', soon.id)).err,
+				/不開放/,
+			)
+			const remaining = await db.query.groupMember.findMany({
+				where: eq(schema.groupMember.groupId, soon.id),
+			})
+			assert.deepEqual(
+				remaining.map(member => member.userId),
+				['guest'],
+			)
+			assert.ok(
+				(await submit(rooms, 'guest', 'PATCH', soon.id, { action: 'reopen' }))
+					.msg,
+			)
+			assert.deepEqual(ids(await search({ q: '100%' })), [soon.id])
+			assert.match(
+				(await submit(rooms, 'host', 'PATCH', started.id, { action: 'reopen' }))
+					.err,
+				/開始時間/,
+			)
+		},
+	)
+
+	await t.test(
+		'updates only the selected restaurant and keeps dependent data and unique reports',
+		async () => {
+			await assert.rejects(
+				submit(restaurants, 'guest', 'PUT', noodles.id, {
+					name: '新名稱',
+					address: '新地址',
+				}),
+				response => response.status === 302,
+			)
+			assert.ok(
+				(
+					await submit(restaurants, 'admin', 'PUT', noodles.id, {
+						name: noodles.name,
+						address: '新地址',
+						rating: '0',
+					})
+				).msg,
+			)
+			const updated = await db.query.restaurant.findFirst({
+				where: eq(schema.restaurant.id, noodles.id),
+			})
+			assert.equal(updated.rating, 0)
+			assert.equal(updated.phone, null)
+			assert.equal((await findRoom(soon.id)).restaurantID, noodles.id)
+			assert.match(
+				(await submit(restaurants, 'admin', 'DELETE', noodles.id)).err,
+				/無法刪除/,
+			)
+			assert.ok(
+				(
+					await submit(reports, 'guest', 'POST', started.id, {
+						reason: '測試檢舉',
+					})
+				).msg,
+			)
+			assert.match(
+				(
+					await submit(reports, 'guest', 'POST', started.id, {
+						reason: '重複檢舉',
+					})
+				).err,
+				/已經檢舉/,
+			)
+		},
+	)
+})
+
+test('the targeted upgrade is repeatable and never deletes existing meetups', async t => {
+	const { db, client } = await openDatabase(t)
+	// Convert only this in-memory fixture to the pre-upgrade shape.
+	await client.exec(`
+    DROP TABLE public.room_report;
+    ALTER TABLE public."group"
+      DROP CONSTRAINT group_restaurant_id_restaurant_res_id_fk,
+      ADD CONSTRAINT group_restaurant_id_restaurant_res_id_fk
+        FOREIGN KEY (restaurant_id) REFERENCES public.restaurant(res_id) ON DELETE CASCADE;
+  `)
+	const [restaurant] = await db
+		.insert(schema.restaurant)
+		.values({ name: '舊餐廳', address: '指南路' })
+		.returning()
+	const [room] = await db
+		.insert(schema.group)
+		.values({
+			name: '既有飯局',
+			creatorId: 'host',
+			restaurantID: restaurant.id,
+			numofPeople: 2,
+		})
+		.returning()
+	const migrate = await readFile(
+		new URL('../scripts/db/20261204-room-moderation.sql', import.meta.url),
+		'utf8',
+	)
+	await client.exec(migrate)
+	await client.exec(migrate)
+
+	await assert.rejects(
+		db.delete(schema.restaurant).where(eq(schema.restaurant.id, restaurant.id)),
+		error => error.cause?.code === '23503' || error.code === '23503',
+	)
+	assert.ok(
+		await db.query.group.findFirst({ where: eq(schema.group.id, room.id) }),
+	)
+	assert.ok(
+		await db
+			.insert(schema.report)
+			.values({
+				roomId: room.id,
+				roomName: room.name,
+				reporterId: 'guest',
+				reason: '升級後測試',
+			})
+			.returning(),
+	)
+})

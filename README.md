@@ -39,6 +39,9 @@ npm run dev
 3. 在自己的郵件服務設定並驗證寄件網域或地址，將 `AUTH_EMAIL` 與 `RESEND_API_KEY` 設在 Vercel。一般公開測試需要可寄給測試者的已驗證寄件來源。
 4. 設定 `AUTH_SECRET`、`APP_NAME`、`VITE_BASE_URL` 等環境變數，建置後確認首頁、登入郵件、加入房間等流程。部署完成後再實際測試登入郵件與加入房間。
 `npm run build` 建置、`npm run start` 啟動 Node 伺服器、`npm run typecheck` 檢查型別。部署平台需支援此 React Router 伺服器端應用；單純靜態網站託管不能執行資料庫 loader。
+
+`npm test` 使用程序內的 PostgreSQL 測試資料庫與假的登入工作階段，驗證搜尋、入團、
+房主管理、餐廳編輯、檢舉及升級腳本，不讀取正式資料庫或寄送郵件。
 ## Docker（自架 Node 版）
 
 Docker 將同一套 React Router 伺服器與前端靜態檔一起打包，不包含 PostgreSQL，
@@ -56,11 +59,21 @@ docker run --rm -p 127.0.0.1:3000:3000 --env-file .env belly-buddy
 
 ## 更新既有部署
 
-在切換新版前，先對自己的測試資料庫執行 `npm run db:push`，確認變更包含新
-的 `room_report` 表，以及飯局對餐廳的外鍵改成限制刪除。確認後再套用至
-部署使用的資料庫。既有飯局和成員不需要清除；房主權限以飯局記錄的
-`creator_id` 為準，舊的成員角色不會賦予刪房權限。如曾使用舊版的房主移交，
-請核對受影響房間的現任房主。
+既有資料庫可使用 [20261204-room-moderation.sql](scripts/db/20261204-room-moderation.sql)
+做定向升級，不必對正式環境執行整份 schema 差異同步。它只會建立 `room_report` 表與索引，
+並將飯局對餐廳的外鍵由連帶刪除改為限制刪除。不會清除既有飯局或成員。
+
+先在**自己控制的測試資料庫**驗證，再於正式上線前對已核對的目標資料庫執行。
+可使用資料庫管理介面的 SQL 編輯器；如果 `psql` 已指向正確目標，也可以執行：
+
+```bash
+psql --set ON_ERROR_STOP=on --file scripts/db/20261204-room-moderation.sql
+```
+
+此腳本以交易套用，在符合舊版或新版預期結構的資料庫上可以重跑。
+新資料庫仍依「本機啟動」一節，用 `npm run db:push` 建立完整結構。
+房主權限以飯局的 `creator_id` 為準，舊的成員角色不會賦予刪房權限；
+如曾使用舊版的房主移交，請核對受影響房間的現任房主。
 
 登入後可透過飯局網址開啟詳情並送出檢舉，管理員可在 `/admin/reports` 查看並
 標記為已處理。飯局日期和時間依台灣時區輸入。

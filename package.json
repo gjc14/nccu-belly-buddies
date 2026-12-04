@@ -14,7 +14,8 @@
 		"create-plugin:web": "tsx scripts/create-web-plugin.ts",
 		"format": "prettier --write .",
 		"db:push": "npx drizzle-kit push",
-		"auth:generate": "npx @better-auth/cli@latest generate --config app/lib/auth/auth.server.ts --output app/lib/db/schema/auth.ts"
+		"auth:generate": "npx @better-auth/cli@latest generate --config app/lib/auth/auth.server.ts --output app/lib/db/schema/auth.ts",
+		"test": "node --import tsx --test tests/*.test.mjs"
 	},
 	"dependencies": {
 		"@ai-sdk/anthropic": "^1.2.10",
@@ -101,6 +102,7 @@
 		"zod": "^3.23.8"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "0.3.14",
 		"@ianvs/prettier-plugin-sort-imports": "^4.4.1",
 		"@react-router/dev": "^7.5.3",
 		"@tailwindcss/typography": "^0.5.16",
@@ -113,6 +115,7 @@
 		"@typescript-eslint/parser": "^8.31.1",
 		"autoprefixer": "^10.4.19",
 		"drizzle-kit": "^0.31.0",
+		"esbuild": "0.25.4",
 		"eslint": "^9.25.1",
 		"eslint-import-resolver-typescript": "^4.3.4",
 		"eslint-plugin-import": "^2.28.1",
