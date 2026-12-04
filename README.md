@@ -64,6 +64,8 @@ docker run --rm -p 127.0.0.1:3000:3000 --env-file .env belly-buddy
 並將飯局對餐廳的外鍵由連帶刪除改為限制刪除。不會清除既有飯局或成員。
 [20261204-otp-resend.sql](scripts/db/20261204-otp-resend.sql) 則讓同一登入 Email
 只保留最新一組驗證碼，不會更動帳號或工作階段。
+[20261204-auth-team-schema.sql](scripts/db/20261204-auth-team-schema.sql)
+補上新版 Better Auth 所需的團隊欄位與資料表，並保留既有的有效團隊成員關係。
 
 先在**自己控制的測試資料庫**驗證，再於正式上線前對已核對的目標資料庫執行。
 可使用資料庫管理介面的 SQL 編輯器；如果 `psql` 已指向正確目標，也可以執行：
@@ -71,9 +73,10 @@ docker run --rm -p 127.0.0.1:3000:3000 --env-file .env belly-buddy
 ```bash
 psql --set ON_ERROR_STOP=on --file scripts/db/20261204-room-moderation.sql
 psql --set ON_ERROR_STOP=on --file scripts/db/20261204-otp-resend.sql
+psql --set ON_ERROR_STOP=on --file scripts/db/20261204-auth-team-schema.sql
 ```
 
-此腳本以交易套用，在符合舊版或新版預期結構的資料庫上可以重跑。
+這些腳本各自以交易套用，在符合舊版或新版預期結構的資料庫上可以重跑。
 新資料庫仍依「本機啟動」一節，用 `npm run db:push` 建立完整結構。
 房主權限以飯局的 `creator_id` 為準，舊的成員角色不會賦予刪房權限；
 如曾使用舊版的房主移交，請核對受影響房間的現任房主。

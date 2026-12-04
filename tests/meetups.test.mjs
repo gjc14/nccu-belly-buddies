@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { emailOTP } from 'better-auth/plugins'
+import { emailOTP, organization } from 'better-auth/plugins'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { build } from 'esbuild'
@@ -506,6 +506,7 @@ test('account updates only the signed-in user through Better Auth and forwards s
 		secret: 'isolated-test-value-not-a-deployment-secret',
 		database: drizzleAdapter(db, { provider: 'pg' }),
 		emailAndPassword: { enabled: true },
+		plugins: [organization({ teams: { enabled: true } })],
 	})
 	const key = Symbol.for('belly-buddy-test-auth')
 	globalThis[key] = auth
@@ -689,4 +690,47 @@ test('OTP resend migration retains the newest code and reissued codes are single
 		.set({ expiresAt: new Date(now - 1000) })
 		.where(eq(schema.verification.identifier, identifier))
 	assert.equal((await login(sent[2].otp)).status, 400)
+})
+
+test('the Better Auth schema upgrade keeps legacy team membership and is repeatable', async t => {
+	const { db, client } = await openDatabase(t)
+	const createdAt = new Date()
+	await db
+		.insert(schema.organization)
+		.values({ id: 'org', slug: 'org', name: '測試組織', createdAt })
+	await db
+		.insert(schema.team)
+		.values({ id: 'team', name: '測試小組', organizationId: 'org', createdAt })
+	await db.insert(schema.member).values({
+		id: 'legacy',
+		organizationId: 'org',
+		userId: 'host',
+		role: 'member',
+		teamId: 'team',
+		createdAt,
+	})
+	await client.exec(`
+		DROP TABLE public.team_member;
+		ALTER TABLE public.session DROP COLUMN active_team_id;
+		ALTER TABLE public.invitation DROP COLUMN created_at;
+		ALTER TABLE public.team DROP COLUMN member_count;
+	`)
+	const upgrade = await readFile(
+		new URL('../scripts/db/20261204-auth-team-schema.sql', import.meta.url),
+		'utf8',
+	)
+	await client.exec(upgrade)
+	await client.exec(upgrade)
+	const members = await db.query.teamMember.findMany({
+		where: eq(schema.teamMember.teamId, 'team'),
+	})
+	assert.deepEqual(
+		members.map(member => member.userId),
+		['host'],
+	)
+	assert.equal(
+		(await db.query.team.findFirst({ where: eq(schema.team.id, 'team') }))
+			.memberCount,
+		1,
+	)
 })

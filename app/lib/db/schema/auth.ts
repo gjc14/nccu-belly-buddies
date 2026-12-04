@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
 import {
 	boolean,
+	index,
+	integer,
 	pgTable,
 	text,
 	timestamp,
@@ -34,6 +36,7 @@ export const session = pgTable('session', {
 		.references(() => user.id, { onDelete: 'cascade' }),
 	impersonatedBy: text('impersonated_by'),
 	activeOrganizationId: text('active_organization_id'),
+	activeTeamId: text('active_team_id'),
 })
 
 export const account = pgTable('account', {
@@ -106,6 +109,7 @@ export const invitation = pgTable('invitation', {
 	inviterId: text('inviter_id')
 		.notNull()
 		.references(() => user.id, { onDelete: 'cascade' }),
+	createdAt: timestamp('created_at').notNull().defaultNow(),
 })
 
 export const team = pgTable('team', {
@@ -116,4 +120,24 @@ export const team = pgTable('team', {
 		.references(() => organization.id, { onDelete: 'cascade' }),
 	createdAt: timestamp('created_at').notNull(),
 	updatedAt: timestamp('updated_at'),
+	memberCount: integer('member_count').notNull().default(0),
 })
+
+export const teamMember = pgTable(
+	'team_member',
+	{
+		id: text('id').primaryKey(),
+		teamId: text('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		membershipKey: text('membership_key').unique(),
+		createdAt: timestamp('created_at'),
+	},
+	table => [
+		index('team_member_team_id_idx').on(table.teamId),
+		index('team_member_user_id_idx').on(table.userId),
+	],
+)

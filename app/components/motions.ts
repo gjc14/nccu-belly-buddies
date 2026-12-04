@@ -36,6 +36,6 @@ export function fade({
 		initial: 'hidden',
 		whileInView: 'visible',
 		viewport: { once: true },
-		transition: { delay, type: 'spring', duration },
+		transition: { delay, type: 'spring' as const, duration },
 	}
 }
