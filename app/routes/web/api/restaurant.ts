@@ -13,67 +13,61 @@ import { validateAdminSession } from '~/routes/papa/auth/utils'
 
 import type { Route } from './+types/restaurant'
 
-// action 負責處理 POST、PUT、DELETE request
+const optionalText = z
+	.string()
+	.trim()
+	.optional()
+	.transform(value => value || null)
+const restaurantId = z.string().uuid()
+const restaurantForm = z.object({
+	name: z.string().trim().min(1),
+	address: z.string().trim().min(1),
+	description: optionalText,
+	phone: optionalText,
+	openingHours: optionalText,
+	cuisineType: optionalText,
+	priceRange: optionalText,
+	rating: optionalText
+		.transform(value => (value === null ? null : Number(value)))
+		.pipe(z.number().int().min(0).max(5).nullable()),
+})
+
 export async function action({
 	request,
 	params,
 }: Route.ActionArgs): Promise<ConventionalActionResponse> {
 	await validateAdminSession(request)
-	const restaurantId = params.id
-
 	switch (request.method) {
 		case 'POST':
-			// 處理 POST 請求，通常是用來創建新的資源
-
-			const formData = await request.formData()
-			const name = formData.get('name')?.toString()
-			const description = formData.get('description')?.toString()
-			const address = formData.get('address')?.toString()
-			const phone = formData.get('phone')?.toString()
-			const openingHours = formData.get('openingHours')?.toString()
-			const cuisineType = formData.get('cuisineType')?.toString()
-			const priceRange = formData.get('priceRange')?.toString()
-			const rawRating = formData.get('rating')
-			const rating = Number(rawRating)
-
-			if (
-				!name ||
-				!description ||
-				!address ||
-				!phone ||
-				!openingHours ||
-				!cuisineType ||
-				!priceRange ||
-				typeof rawRating !== 'string' ||
-				!rawRating.trim() ||
-				!Number.isInteger(rating) ||
-				rating < 0 ||
-				rating > 5
-			) {
-				return {
-					err: '請提供完整的餐廳資訊',
-				} satisfies ConventionalActionResponse
+		case 'PUT': {
+			const fields = restaurantForm.safeParse(
+				Object.fromEntries(await request.formData()),
+			)
+			if (!fields.success) {
+				return { err: '請填寫餐廳名稱與地址；評分可留空，或填寫 0 至 5 的整數' }
 			}
 
-			const newRestaurant = await db
-				.insert(restaurant)
-				.values({
-					name,
-					description,
-					address,
-					phone,
-					openingHours,
-					cuisineType,
-					priceRange,
-					rating,
-				})
-				.returning()
+			if (request.method === 'POST') {
+				const [created] = await db
+					.insert(restaurant)
+					.values(fields.data)
+					.returning({ name: restaurant.name })
+				return { msg: `已新增餐廳「${created.name}」` }
+			}
 
-			return {
-				msg: `餐廳 ${newRestaurant[0].name} 已成功創建`,
-			} satisfies ConventionalActionResponse
+			const id = restaurantId.safeParse(params.id)
+			if (!id.success) return { err: '無效的餐廳 ID' }
+			const [updated] = await db
+				.update(restaurant)
+				.set(fields.data)
+				.where(eq(restaurant.id, id.data))
+				.returning({ name: restaurant.name })
+			return updated
+				? { msg: `已更新餐廳「${updated.name}」` }
+				: { err: '找不到餐廳' }
+		}
 		case 'DELETE': {
-			const id = z.string().uuid().safeParse(restaurantId)
+			const id = restaurantId.safeParse(params.id)
 			if (!id.success) return { err: '無效的餐廳 ID' }
 			return db.transaction(async tx => {
 				const [target] = await tx
@@ -112,11 +106,10 @@ export async function action({
 	}
 }
 
-// Loader 負責處理 GET request
 export async function loader({ params }: Route.LoaderArgs) {
 	if (params.id === 'all')
 		return { restaurants: await db.query.restaurant.findMany() }
-	if (!z.string().uuid().safeParse(params.id).success)
+	if (!restaurantId.safeParse(params.id).success)
 		throw new Response(null, { status: 404 })
 
 	const target = await db.query.restaurant.findFirst({
