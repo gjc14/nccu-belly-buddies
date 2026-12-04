@@ -39,5 +39,31 @@ npm run dev
 3. 在自己的郵件服務設定並驗證寄件網域或地址，將 `AUTH_EMAIL` 與 `RESEND_API_KEY` 設在 Vercel。一般公開測試需要可寄給測試者的已驗證寄件來源。
 4. 設定 `AUTH_SECRET`、`APP_NAME`、`VITE_BASE_URL` 等環境變數，建置後確認首頁、登入郵件、加入房間等流程。部署完成後再實際測試登入郵件與加入房間。
 `npm run build` 建置、`npm run start` 啟動 Node 伺服器、`npm run typecheck` 檢查型別。部署平台需支援此 React Router 伺服器端應用；單純靜態網站託管不能執行資料庫 loader。
+## Docker（自架 Node 版）
+
+Docker 將同一套 React Router 伺服器與前端靜態檔一起打包，不包含 PostgreSQL，
+也不是推送 GitHub 或部署 Vercel 的必要步驟。若要在本機以容器方式啟動：
+
+```bash
+docker build --build-arg VITE_BASE_URL=http://localhost:3000 -t belly-buddy .
+docker run --rm -p 127.0.0.1:3000:3000 --env-file .env belly-buddy
+```
+
+容器使用獨立的 PostgreSQL 連線。請在 `.env` 設定 `VITE_BASE_URL=http://localhost:3000`
+和可從容器連到的 `DATABASE_URL`。容器內的 `localhost` 指容器本身，不是主機。
+上線時，建置參數和執行環境的 `VITE_BASE_URL` 都用正式 HTTPS 網址；資料庫、OTP 金鑰
+只注入執行中的容器，不作為建置參數。先依下節更新自己的資料庫 schema。
+
+## 更新既有部署
+
+在切換新版前，先對自己的測試資料庫執行 `npm run db:push`，確認變更包含新
+的 `room_report` 表，以及飯局對餐廳的外鍵改成限制刪除。確認後再套用至
+部署使用的資料庫。既有飯局和成員不需要清除；房主權限以飯局記錄的
+`creator_id` 為準，舊的成員角色不會賦予刪房權限。如曾使用舊版的房主移交，
+請核對受影響房間的現任房主。
+
+登入後可透過飯局網址開啟詳情並送出檢舉，管理員可在 `/admin/reports` 查看並
+標記為已處理。飯局日期和時間依台灣時區輸入。
+
 ## 來源與授權
 原專案：[gjc14/nccu-belly-buddies](https://github.com/gjc14/nccu-belly-buddies)。本 fork 保留原始提交歷史與 [LICENSE](LICENSE)；這裡的開發與部署不會修改原始 repository。
