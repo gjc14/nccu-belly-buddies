@@ -100,13 +100,15 @@ test('meetup discovery, handoff, recruitment and moderation use the actual datab
 	t.after(() => {
 		delete globalThis[databaseKey]
 	})
-	const [home, rooms, membership, restaurants, reports] = await Promise.all([
-		loadRoute('app/routes/web/index/route.tsx'),
-		loadRoute('app/routes/web/api/group.ts'),
-		loadRoute('app/routes/web/api/membership.ts'),
-		loadRoute('app/routes/web/api/restaurant.ts'),
-		loadRoute('app/routes/web/api/report.ts'),
-	])
+	const [home, rooms, membership, restaurants, reports, details] =
+		await Promise.all([
+			loadRoute('app/routes/web/index/route.tsx'),
+			loadRoute('app/routes/web/api/group.ts'),
+			loadRoute('app/routes/web/api/membership.ts'),
+			loadRoute('app/routes/web/api/restaurant.ts'),
+			loadRoute('app/routes/web/api/report.ts'),
+			loadRoute('app/routes/web/restaurant/route.tsx'),
+		])
 
 	const startsIn = minutes => new Date(Date.now() + minutes * 60_000)
 	const [noodles, curry] = await db
@@ -156,16 +158,14 @@ test('meetup discovery, handoff, recruitment and moderation use the actual datab
 			},
 		])
 		.returning()
-	await db
-		.insert(schema.groupMember)
-		.values([
-			...[soon, later, started, unscheduled, full].map(room => ({
-				groupId: room.id,
-				userId: 'host',
-				role: 'Admin',
-			})),
-			{ groupId: full.id, userId: 'third' },
-		])
+	await db.insert(schema.groupMember).values([
+		...[soon, later, started, unscheduled, full].map(room => ({
+			groupId: room.id,
+			userId: 'host',
+			role: 'Admin',
+		})),
+		{ groupId: full.id, userId: 'third' },
+	])
 	await db
 		.insert(schema.rating)
 		.values({ restaurantId: noodles.id, userId: 'guest', score: 4 })
@@ -343,6 +343,46 @@ test('meetup discovery, handoff, recruitment and moderation use the actual datab
 					})
 				).err,
 				/已經檢舉/,
+			)
+		},
+	)
+
+	await t.test(
+		'shows only the selected restaurant’s latest feedback without author data',
+		async () => {
+			await db.insert(schema.rating).values([
+				{ restaurantId: noodles.id, userId: 'host', score: 2 },
+				{ restaurantId: noodles.id, userId: 'third', score: 99 },
+				{ restaurantId: curry.id, userId: 'host', score: 5 },
+			])
+			await db.insert(schema.comment).values([
+				...Array.from({ length: 6 }, (_, index) => ({
+					restaurantId: noodles.id,
+					userId: 'guest',
+					content: `留言 ${index + 1}`,
+					createdAt: new Date(Date.UTC(2026, 0, 1 + index)).toISOString(),
+				})),
+				{
+					restaurantId: curry.id,
+					userId: 'guest',
+					content: '另一家餐廳的留言',
+				},
+			])
+			const path = `${origin}/restaurant/${soon.id}`
+			const { feedback } = await details.loader({
+				request: new Request(path, { headers: { 'x-fixture-user': 'guest' } }),
+				params: { id: soon.id },
+			})
+			assert.equal(feedback.average, 3)
+			assert.equal(feedback.ratingCount, 2)
+			assert.deepEqual(
+				feedback.comments.map(note => note.content),
+				['留言 6', '留言 5', '留言 4', '留言 3', '留言 2'],
+			)
+			assert.ok(feedback.comments.every(note => !('userId' in note)))
+			await assert.rejects(
+				details.loader({ request: new Request(path), params: { id: soon.id } }),
+				response => response.status === 302,
 			)
 		},
 	)

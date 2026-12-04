@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link, redirect, useFetcher } from 'react-router'
 
-import { eq } from 'drizzle-orm'
-import { ArrowLeft, Clock, MapPin, Users } from 'lucide-react'
+import { and, avg, between, count, desc, eq } from 'drizzle-orm'
+import { ArrowLeft, Clock, MapPin, Star, Users } from 'lucide-react'
 import { z } from 'zod'
 
 import { Avatar, AvatarFallback, AvatarImage } from '~/components/ui/avatar'
@@ -29,13 +29,38 @@ import { auth } from '~/lib/auth/auth.server'
 import { signInPath } from '~/lib/auth/return-to'
 import { db } from '~/lib/db/db.server'
 import { roomRelations } from '~/lib/db/room.server'
-import { group } from '~/lib/db/schema'
+import { comment, group, rating } from '~/lib/db/schema'
 import { hasMeetupStarted } from '~/lib/room-time'
 
 import type { action } from '../api/membership'
 import type { action as reportRoom } from '../api/report'
 import { AppShell } from '../index/components/app-shell'
 import type { Route } from './+types/route'
+
+async function getRestaurantFeedback(restaurantId: string | null) {
+	if (!restaurantId) return { average: null, ratingCount: 0, comments: [] }
+
+	const [ratings, comments] = await Promise.all([
+		db
+			.select({ average: avg(rating.score), ratingCount: count() })
+			.from(rating)
+			.where(
+				and(eq(rating.restaurantId, restaurantId), between(rating.score, 1, 5)),
+			),
+		db.query.comment.findMany({
+			where: eq(comment.restaurantId, restaurantId),
+			columns: { id: true, content: true, createdAt: true },
+			orderBy: [desc(comment.createdAt), desc(comment.id)],
+			limit: 5,
+		}),
+	])
+	const [{ average, ratingCount }] = ratings
+	return {
+		average: average === null ? null : Number(average),
+		ratingCount,
+		comments,
+	}
+}
 
 export async function loader({ request, params }: Route.LoaderArgs) {
 	const session = await auth.api.getSession({ headers: request.headers })
@@ -52,13 +77,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 		room,
 		userId: session.user.id,
 		hasStarted: hasMeetupStarted(room.startTime, new Date()),
+		feedback: await getRestaurantFeedback(room.restaurantID),
 	}
 }
 
 export default function RestaurantDetails({
 	loaderData,
 }: Route.ComponentProps) {
-	const { room, userId, hasStarted } = loaderData
+	const { room, userId, hasStarted, feedback } = loaderData
 	const fetcher = useFetcher<typeof action>()
 	const report = useFetcher<typeof reportRoom>()
 	const [reportOpen, setReportOpen] = useState(false)
@@ -108,8 +134,14 @@ export default function RestaurantDetails({
 							</CardHeader>
 							<CardContent className="space-y-6">
 								<div>
-									<h3 className="font-medium mb-2">Restaurant Information</h3>
-									<p className="text-muted-foreground">{room.description}</p>
+									<h3 className="mb-2 font-medium">
+										{room.restaurant?.name ?? '餐廳未指定'}
+									</h3>
+									{room.restaurant?.description && (
+										<p className="whitespace-pre-line text-muted-foreground">
+											{room.restaurant.description}
+										</p>
+									)}
 								</div>
 
 								<div className="grid gap-3">
@@ -126,6 +158,62 @@ export default function RestaurantDetails({
 										<span>{room.restaurant?.phone || 'no phone'}</span>
 									</div>
 								</div>
+								{room.restaurant && (
+									<section
+										aria-labelledby="restaurant-feedback"
+										className="space-y-3 border-t pt-4"
+									>
+										<h3 id="restaurant-feedback" className="font-medium">
+											飯友評價
+										</h3>
+										{feedback.average === null ? (
+											<p className="text-sm text-muted-foreground">
+												尚未有評分。
+											</p>
+										) : (
+											<p className="flex items-center gap-2 text-sm">
+												<Star
+													aria-hidden="true"
+													className="size-4 fill-amber-400 text-amber-500"
+												/>
+												<span>
+													{feedback.average.toFixed(1)} / 5（
+													{feedback.ratingCount} 筆評分）
+												</span>
+											</p>
+										)}
+										{feedback.comments.length ? (
+											<ul aria-label="近期餐廳留言" className="divide-y">
+												{feedback.comments.map(note => {
+													const date = note.createdAt
+														? new Date(note.createdAt)
+														: null
+													return (
+														<li key={note.id} className="space-y-1 py-2">
+															<p className="whitespace-pre-wrap break-words text-sm">
+																{note.content}
+															</p>
+															{date && Number.isFinite(date.getTime()) && (
+																<time
+																	dateTime={date.toISOString()}
+																	className="text-xs text-muted-foreground"
+																>
+																	{date.toLocaleDateString('zh-TW', {
+																		timeZone: 'Asia/Taipei',
+																	})}
+																</time>
+															)}
+														</li>
+													)
+												})}
+											</ul>
+										) : (
+											<p className="text-sm text-muted-foreground">
+												尚未有餐廳留言。
+											</p>
+										)}
+									</section>
+								)}
 							</CardContent>
 						</Card>
 					</div>
