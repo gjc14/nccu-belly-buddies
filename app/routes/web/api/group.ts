@@ -49,15 +49,18 @@ export async function action({
 	const { method } = request
 	const groupId = params.id
 	const userId = session.user.id
-	if (!['POST', 'PUT', 'DELETE'].includes(method)) {
-		throw new Response(null, { status: 405 })
+	if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+		throw new Response(null, {
+			status: 405,
+			headers: { Allow: 'GET, POST, PUT, PATCH, DELETE' },
+		})
 	}
 	if (method !== 'POST' && !z.string().uuid().safeParse(groupId).success) {
 		return { err: '無效的房間 ID' }
 	}
 
 	const form = await request.formData()
-	if (method === 'DELETE') {
+	if (method === 'DELETE' || method === 'PATCH') {
 		return db.transaction(async tx => {
 			const room = await lockRoom(tx, groupId)
 			if (!room) return { err: '找不到房間' }
@@ -65,6 +68,30 @@ export async function action({
 			if (room.creatorId !== userId) return { err: '只有房主可以管理此房間' }
 
 			const intent = form.get('action')
+			if (method === 'PATCH') {
+				if (intent !== 'close' && intent !== 'reopen')
+					return { err: '不支援的招募操作' }
+				if (hasMeetupStarted(room.startTime, new Date())) {
+					return { err: '已到飯局開始時間，不能再變更招募狀態' }
+				}
+				if (!['active', 'full', 'closed'].includes(room.status)) {
+					return { err: '這個飯局不能變更招募狀態' }
+				}
+
+				let status = 'closed'
+				if (intent === 'reopen') {
+					const memberCount = await countRoomMembers(tx, groupId)
+					status = memberCount >= room.numofPeople ? 'full' : 'active'
+				}
+				if (status !== room.status) {
+					await tx.update(group).set({ status }).where(eq(group.id, groupId))
+				}
+				return {
+					msg:
+						intent === 'close' ? '已暫停招募，現有成員不受影響' : '已恢復招募',
+				}
+			}
+
 			if (intent === 'delete') {
 				await tx.delete(group).where(eq(group.id, groupId))
 				return { msg: '群組已刪除' }

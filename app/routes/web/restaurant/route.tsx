@@ -77,7 +77,7 @@ export default function RestaurantDetails({
 			: hasStarted
 				? '已到開始時間，停止加入'
 				: isClosed
-					? '此飯局不開放加入'
+					? '此飯局暫不開放加入'
 					: isFull
 						? '名額已滿'
 						: '加入飯局'

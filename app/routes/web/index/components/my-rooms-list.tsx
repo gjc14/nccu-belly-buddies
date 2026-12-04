@@ -59,6 +59,7 @@ export function MyRoomsList({
 	const membership = useFetcher<typeof leaveRoom>()
 	const group = useFetcher<typeof manageRoom>()
 	const transfer = useFetcher<typeof manageRoom>()
+	const recruitment = useFetcher<typeof manageRoom>()
 	const comment = useFetcher<typeof submitComment>()
 	const [roomToDelete, setRoomToDelete] = useState<string | null>(null)
 	const [transferRoomId, setTransferRoomId] = useState<string | null>(null)
@@ -202,6 +203,9 @@ export function MyRoomsList({
 										已到開始時間
 									</span>
 								)}
+								{room.status === 'closed' && (
+									<span className="ml-2 text-muted-foreground">暫停招募</span>
+								)}
 							</div>
 							<div className="flex items-center text-sm">
 								<Users className="mr-2 h-4 w-4 opacity-70" />
@@ -236,6 +240,28 @@ export function MyRoomsList({
 										<Edit className="h-4 w-4 mr-1" />
 										Edit
 									</Button>
+									{!hasMeetupStarted(room.startTime, checkedAt) &&
+										['active', 'full', 'closed'].includes(room.status) && (
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={recruitment.state !== 'idle'}
+												onClick={() =>
+													recruitment.submit(
+														{
+															action:
+																room.status === 'closed' ? 'reopen' : 'close',
+														},
+														{
+															method: 'patch',
+															action: `/api/group/${room.id}`,
+														},
+													)
+												}
+											>
+												{room.status === 'closed' ? '恢復招募' : '暫停招募'}
+											</Button>
+										)}
 									{transferCandidates.some(
 										candidate => candidate.roomId === room.id,
 									) && (
