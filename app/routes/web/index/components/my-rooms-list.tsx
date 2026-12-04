@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useFetcher, useNavigate } from 'react-router'
+import { Link, useFetcher, useNavigate } from 'react-router'
 
 import { Clock, Edit, MapPin, MessageSquare, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
@@ -49,11 +49,13 @@ export function MyRoomsList({
 	userId,
 	transferCandidates,
 	checkedAt,
+	isPast,
 }: {
 	rooms: Room[]
 	userId: string
 	transferCandidates: { roomId: string; userId: string; name: string }[]
 	checkedAt: Date
+	isPast: boolean
 }) {
 	const navigate = useNavigate()
 	const membership = useFetcher<typeof leaveRoom>()
@@ -131,13 +133,14 @@ export function MyRoomsList({
 	if (rooms.length === 0) {
 		return (
 			<div className="text-center py-12">
-				<h3 className="text-lg font-medium mb-2">
-					You haven't joined any rooms yet
-				</h3>
-				<p className="text-muted-foreground mb-6">
-					Join a room or create your own to get started
+				<p className="mb-4 text-muted-foreground">
+					{isPast ? '目前沒有過去的飯局。' : '目前沒有尚未開始的飯局。'}
 				</p>
-				<Button onClick={() => navigate('/')}>Browse Rooms</Button>
+				{!isPast && (
+					<Button asChild>
+						<Link to="/">找飯局</Link>
+					</Button>
+				)}
 			</div>
 		)
 	}
@@ -155,7 +158,13 @@ export function MyRoomsList({
 							<div className="flex justify-between items-start">
 								<div>
 									<CardTitle>
-										{room.name}
+										<Link
+											className="underline-offset-4 hover:underline focus-visible:underline"
+											to={`/restaurant/${room.id}`}
+											onClick={event => event.stopPropagation()}
+										>
+											{room.name}
+										</Link>
 										<span className="text-sm ml-2">
 											@ {room.restaurant?.name}
 										</span>

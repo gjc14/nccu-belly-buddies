@@ -100,15 +100,23 @@ test('meetup discovery, handoff, recruitment and moderation use the actual datab
 	t.after(() => {
 		delete globalThis[databaseKey]
 	})
-	const [home, rooms, membership, restaurants, reports, details] =
-		await Promise.all([
-			loadRoute('app/routes/web/index/route.tsx'),
-			loadRoute('app/routes/web/api/group.ts'),
-			loadRoute('app/routes/web/api/membership.ts'),
-			loadRoute('app/routes/web/api/restaurant.ts'),
-			loadRoute('app/routes/web/api/report.ts'),
-			loadRoute('app/routes/web/restaurant/route.tsx'),
-		])
+	const [
+		home,
+		rooms,
+		membership,
+		restaurants,
+		reports,
+		details,
+		personalRooms,
+	] = await Promise.all([
+		loadRoute('app/routes/web/index/route.tsx'),
+		loadRoute('app/routes/web/api/group.ts'),
+		loadRoute('app/routes/web/api/membership.ts'),
+		loadRoute('app/routes/web/api/restaurant.ts'),
+		loadRoute('app/routes/web/api/report.ts'),
+		loadRoute('app/routes/web/restaurant/route.tsx'),
+		loadRoute('app/routes/web/my-rooms/route.tsx'),
+	])
 
 	const startsIn = minutes => new Date(Date.now() + minutes * 60_000)
 	const [noodles, curry] = await db
@@ -296,6 +304,55 @@ test('meetup discovery, handoff, recruitment and moderation use the actual datab
 				(await submit(rooms, 'host', 'PATCH', started.id, { action: 'reopen' }))
 					.err,
 				/開始時間/,
+			)
+		},
+	)
+
+	await t.test(
+		'separates upcoming rooms from history without showing unrelated rooms',
+		async () => {
+			const [older] = await db
+				.insert(schema.group)
+				.values({
+					name: '更早的飯局',
+					creatorId: 'host',
+					numofPeople: 5,
+					startTime: startsIn(-50),
+				})
+				.returning()
+			await db
+				.insert(schema.groupMember)
+				.values({ groupId: older.id, userId: 'guest' })
+			const historyPath = '/my-rooms?view=past'
+			const myRooms = (viewer, path) =>
+				personalRooms.loader({
+					request: new Request(origin + path, {
+						headers: { 'x-fixture-user': viewer },
+					}),
+				})
+			const hostHistory = await myRooms('host', historyPath)
+			assert.deepEqual(
+				hostHistory.myGroups.map(room => room.id),
+				[started.id, older.id],
+			)
+			const guestHistory = await myRooms('guest', historyPath)
+			assert.deepEqual(
+				guestHistory.myGroups.map(room => room.id),
+				[older.id],
+			)
+			assert.deepEqual(guestHistory.transferCandidates, [])
+			const upcoming = await myRooms('host', '/my-rooms')
+			assert.ok(upcoming.myGroups.some(room => room.id === unscheduled.id))
+			assert.ok(
+				upcoming.myGroups.every(
+					room => ![started.id, older.id].includes(room.id),
+				),
+			)
+			assert.equal(
+				afterSignIn(
+					new Request(origin + signInPath(new Request(origin + historyPath))),
+				),
+				historyPath,
 			)
 		},
 	)

@@ -1,7 +1,19 @@
-import { redirect } from 'react-router'
+import { Link, redirect } from 'react-router'
 
-import { and, eq, inArray, ne, or } from 'drizzle-orm'
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	lte,
+	ne,
+	or,
+} from 'drizzle-orm'
 
+import { Button } from '~/components/ui/button'
 import { auth } from '~/lib/auth/auth.server'
 import { signInPath } from '~/lib/auth/return-to'
 import { db } from '~/lib/db/db.server'
@@ -22,12 +34,23 @@ export async function loader({ request }: Route.LoaderArgs) {
 	}
 
 	const userId = session.user.id
+	const isPast = new URL(request.url).searchParams.get('view') === 'past'
+	const checkedAt = new Date()
 	const memberships = db
 		.select({ id: groupMember.groupId })
 		.from(groupMember)
 		.where(eq(groupMember.userId, userId))
 	const myGroups = await db.query.group.findMany({
-		where: or(eq(group.creatorId, userId), inArray(group.id, memberships)),
+		where: and(
+			or(eq(group.creatorId, userId), inArray(group.id, memberships)),
+			isPast
+				? lte(group.startTime, checkedAt)
+				: or(isNull(group.startTime), gt(group.startTime, checkedAt)),
+		),
+		orderBy: [
+			isPast ? desc(group.startTime) : asc(group.startTime),
+			asc(group.id),
+		],
 		with: roomRelations,
 	})
 
@@ -54,21 +77,37 @@ export async function loader({ request }: Route.LoaderArgs) {
 				.orderBy(user.name, user.id)
 		: []
 
-	return { myGroups, userId, transferCandidates, checkedAt: new Date() }
+	return { myGroups, userId, transferCandidates, checkedAt, isPast }
 }
 
 export default function MyRooms({ loaderData }: Route.ComponentProps) {
-	const { myGroups, userId, transferCandidates, checkedAt } = loaderData
+	const { myGroups, userId, transferCandidates, checkedAt, isPast } = loaderData
 
 	return (
 		<AppShell>
-			<div className="container py-6">
-				<h1 className="text-3xl font-bold mb-6">My Rooms</h1>
+			<div className="container space-y-6 py-6">
+				<h1 className="text-3xl font-bold">我的房間</h1>
+				<nav aria-label="飯局時間分類" className="flex gap-2">
+					<Button variant={!isPast ? 'default' : 'outline'} asChild>
+						<Link to="/my-rooms" aria-current={!isPast ? 'page' : undefined}>
+							近期飯局
+						</Link>
+					</Button>
+					<Button variant={isPast ? 'default' : 'outline'} asChild>
+						<Link
+							to="/my-rooms?view=past"
+							aria-current={isPast ? 'page' : undefined}
+						>
+							過去飯局
+						</Link>
+					</Button>
+				</nav>
 				<MyRoomsList
 					rooms={myGroups}
 					userId={userId}
 					transferCandidates={transferCandidates}
 					checkedAt={checkedAt}
+					isPast={isPast}
 				/>
 			</div>
 		</AppShell>
