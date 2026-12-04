@@ -90,6 +90,7 @@ export default function RestaurantDetails({
 	const [reportOpen, setReportOpen] = useState(false)
 	useActionSuccess(report.state, report.data, () => setReportOpen(false))
 	const members = new Set(room.groupMembers.map(member => member.userId))
+	const hostName = room.creator.name || '飯友'
 	const isSubmitting = fetcher.state !== 'idle'
 	const isHost = room.creatorId === userId
 	const isMember = members.has(userId)
@@ -223,23 +224,19 @@ export default function RestaurantDetails({
 						<Card>
 							<CardHeader>
 								<CardTitle>Meetup Details</CardTitle>
-								<CardDescription>
-									Organized by {room.creator.name}
-								</CardDescription>
+								<CardDescription>Organized by {hostName}</CardDescription>
 							</CardHeader>
 							<CardContent className="space-y-4">
 								<div className="flex items-center">
 									<Avatar className="h-10 w-10 mr-3">
 										<AvatarImage
 											src={room.creator.image || '/placeholders/avatar.png'}
-											alt={room.creator.name}
+											alt={hostName}
 										/>
-										<AvatarFallback>
-											{room.creator.name.charAt(0)}
-										</AvatarFallback>
+										<AvatarFallback>{hostName.charAt(0)}</AvatarFallback>
 									</Avatar>
 									<div>
-										<p className="font-medium">{room.creator.name}</p>
+										<p className="font-medium">{hostName}</p>
 										<p className="text-sm text-muted-foreground">Host</p>
 									</div>
 								</div>

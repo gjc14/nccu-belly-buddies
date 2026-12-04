@@ -128,7 +128,7 @@ export function RoomList({
 											alt={group.name}
 										/>
 										<AvatarFallback>
-											{group.creator.name.charAt(0).toUpperCase()}
+											{(group.creator.name || '飯友').charAt(0).toUpperCase()}
 										</AvatarFallback>{' '}
 									</Avatar>
 									<span className="text-xs text-muted-foreground mt-1">

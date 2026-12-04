@@ -1,4 +1,11 @@
-import { boolean, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+	boolean,
+	pgTable,
+	text,
+	timestamp,
+	uniqueIndex,
+} from 'drizzle-orm/pg-core'
 
 export const user = pgTable('user', {
 	id: text('id').primaryKey(),
@@ -47,14 +54,22 @@ export const account = pgTable('account', {
 	updatedAt: timestamp('updated_at').notNull(),
 })
 
-export const verification = pgTable('verification', {
-	id: text('id').primaryKey(),
-	identifier: text('identifier').notNull(),
-	value: text('value').notNull(),
-	expiresAt: timestamp('expires_at').notNull(),
-	createdAt: timestamp('created_at'),
-	updatedAt: timestamp('updated_at'),
-})
+export const verification = pgTable(
+	'verification',
+	{
+		id: text('id').primaryKey(),
+		identifier: text('identifier').notNull(),
+		value: text('value').notNull(),
+		expiresAt: timestamp('expires_at').notNull(),
+		createdAt: timestamp('created_at'),
+		updatedAt: timestamp('updated_at'),
+	},
+	table => [
+		uniqueIndex('verification_sign_in_otp_identifier_uidx')
+			.on(table.identifier)
+			.where(sql`${table.identifier} like 'sign-in-otp-%'`),
+	],
+)
 
 export const organization = pgTable('organization', {
 	id: text('id').primaryKey(),

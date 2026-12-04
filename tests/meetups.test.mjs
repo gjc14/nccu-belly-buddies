@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { emailOTP } from 'better-auth/plugins'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { build } from 'esbuild'
@@ -576,4 +577,116 @@ test('account updates only the signed-in user through Better Auth and forwards s
 		(await db.query.user.findFirst({ where: eq(schema.user.id, 'host') })).name,
 		'host',
 	)
+})
+
+test('OTP resend migration retains the newest code and reissued codes are single-use', async t => {
+	const { db, client } = await openDatabase(t)
+	// Simulate a legacy database with duplicate temporary records, never real mail.
+	await client.exec(
+		'DROP INDEX public.verification_sign_in_otp_identifier_uidx',
+	)
+	const legacy = 'sign-in-otp-legacy@offline.invalid'
+	const now = Date.now()
+	await db.insert(schema.verification).values([
+		{
+			id: 'old-sign-in-code',
+			identifier: legacy,
+			value: 'old:0',
+			createdAt: new Date(now - 1000),
+			expiresAt: new Date(now + 300_000),
+		},
+		{
+			id: 'new-sign-in-code',
+			identifier: legacy,
+			value: 'new:0',
+			createdAt: new Date(now),
+			expiresAt: new Date(now + 301_000),
+		},
+		{
+			id: 'other-flow-one',
+			identifier: 'other-flow',
+			value: 'one',
+			expiresAt: new Date(now + 300_000),
+		},
+		{
+			id: 'other-flow-two',
+			identifier: 'other-flow',
+			value: 'two',
+			expiresAt: new Date(now + 300_000),
+		},
+	])
+	const upgrade = await readFile(
+		new URL('../scripts/db/20261204-otp-resend.sql', import.meta.url),
+		'utf8',
+	)
+	await client.exec(upgrade)
+	await client.exec(upgrade)
+	const legacyCodes = await db.query.verification.findMany({
+		where: eq(schema.verification.identifier, legacy),
+	})
+	assert.deepEqual(
+		legacyCodes.map(record => record.id),
+		['new-sign-in-code'],
+	)
+	assert.equal(
+		(
+			await db.query.verification.findMany({
+				where: eq(schema.verification.identifier, 'other-flow'),
+			})
+		).length,
+		2,
+	)
+
+	const sent = []
+	const auth = betterAuth({
+		baseURL: 'http://offline.invalid',
+		secret: 'isolated-otp-test-secret-never-used-in-production',
+		database: drizzleAdapter(db, { provider: 'pg' }),
+		plugins: [
+			emailOTP({
+				expiresIn: 300,
+				generateOTP: () => String(101010 + sent.length),
+				async sendVerificationOTP(message) {
+					sent.push(message)
+				},
+			}),
+		],
+	})
+	const email = 'otp-test@offline.invalid'
+	const send = () =>
+		auth.api.sendVerificationOTP({
+			body: { email, type: 'sign-in' },
+			asResponse: true,
+		})
+	const login = otp =>
+		auth.api.signInEmailOTP({ body: { email, otp }, asResponse: true })
+	assert.equal((await send()).status, 200)
+	assert.equal((await send()).status, 200)
+	assert.equal(sent.length, 2)
+
+	const identifier = `sign-in-otp-${email}`
+	assert.equal(
+		(
+			await db.query.verification.findMany({
+				where: eq(schema.verification.identifier, identifier),
+			})
+		).length,
+		1,
+	)
+	assert.equal((await login(sent[0].otp)).status, 400)
+	const authenticated = await login(sent[1].otp)
+	assert.equal(authenticated.status, 200)
+	assert.ok(authenticated.headers.getSetCookie().length)
+	assert.ok(
+		(await db.query.user.findFirst({ where: eq(schema.user.email, email) }))
+			.emailVerified,
+	)
+	assert.equal((await login(sent[1].otp)).status, 400)
+
+	assert.equal((await send()).status, 200)
+	await db
+		.update(schema.verification)
+		.set({ expiresAt: new Date(now - 1000) })
+		.where(eq(schema.verification.identifier, identifier))
+	assert.equal((await login(sent[2].otp)).status, 400)
 })

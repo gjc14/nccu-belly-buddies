@@ -62,12 +62,15 @@ docker run --rm -p 127.0.0.1:3000:3000 --env-file .env belly-buddy
 既有資料庫可使用 [20261204-room-moderation.sql](scripts/db/20261204-room-moderation.sql)
 做定向升級，不必對正式環境執行整份 schema 差異同步。它只會建立 `room_report` 表與索引，
 並將飯局對餐廳的外鍵由連帶刪除改為限制刪除。不會清除既有飯局或成員。
+[20261204-otp-resend.sql](scripts/db/20261204-otp-resend.sql) 則讓同一登入 Email
+只保留最新一組驗證碼，不會更動帳號或工作階段。
 
 先在**自己控制的測試資料庫**驗證，再於正式上線前對已核對的目標資料庫執行。
 可使用資料庫管理介面的 SQL 編輯器；如果 `psql` 已指向正確目標，也可以執行：
 
 ```bash
 psql --set ON_ERROR_STOP=on --file scripts/db/20261204-room-moderation.sql
+psql --set ON_ERROR_STOP=on --file scripts/db/20261204-otp-resend.sql
 ```
 
 此腳本以交易套用，在符合舊版或新版預期結構的資料庫上可以重跑。

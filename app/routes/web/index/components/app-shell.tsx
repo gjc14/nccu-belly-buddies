@@ -69,7 +69,7 @@ function ShellMenu({
 						className="truncate text-sm font-medium text-orange-950"
 						title={account.name}
 					>
-						{account.name}
+						{account.name || '尚未設定暱稱'}
 					</p>
 					<p className="truncate text-xs text-orange-900" title={account.email}>
 						{account.email}

@@ -374,7 +374,7 @@ export function MyRoomsList({
 										.filter(candidate => candidate.roomId === transferRoomId)
 										.map(candidate => (
 											<option key={candidate.userId} value={candidate.userId}>
-												{candidate.name}
+												{candidate.name || '未設定暱稱的成員'}
 											</option>
 										))}
 								</select>

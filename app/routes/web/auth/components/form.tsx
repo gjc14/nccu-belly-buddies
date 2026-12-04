@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Form } from 'react-router'
 
 import { Loader2 } from 'lucide-react'
@@ -15,17 +15,36 @@ export function LoginForm({
 	showOtpInput,
 	onVerifyOtp,
 	isLoading,
+	canSendOtp,
 	className,
 	...props
 }: React.ComponentProps<'div'> & {
-	onLogin: (email: string) => void
+	onLogin: (email: string) => Promise<boolean>
 	onChangeEmail: () => void
 	showOtpInput: boolean
 	onVerifyOtp: (email: string, otp: string) => void
 	isLoading: boolean
+	canSendOtp: boolean
 }) {
 	const [email, setEmail] = useState('')
-	const [otp, setOtp] = useState('') //新增
+	const [otp, setOtp] = useState('')
+	const [cooldownEmail, setCooldownEmail] = useState<string | null>(null)
+	const address = email.trim().toLowerCase()
+	const canRequest = canSendOtp && !isLoading && address !== cooldownEmail
+
+	useEffect(() => {
+		if (!cooldownEmail) return
+		const timer = setTimeout(() => setCooldownEmail(null), 30_000)
+		return () => clearTimeout(timer)
+	}, [cooldownEmail])
+
+	async function requestCode() {
+		if (!canRequest || !address) return
+		if (await onLogin(address)) {
+			setCooldownEmail(address)
+			setOtp('')
+		}
+	}
 
 	return (
 		<div className={cn('flex flex-col gap-6', className)} {...props}>
@@ -44,7 +63,7 @@ export function LoginForm({
 							className="px-8 py-12 lg:px-12 lg:py-20"
 							onSubmit={e => {
 								e.preventDefault()
-								onLogin(email.trim())
+								void requestCode()
 							}}
 						>
 							<div className="flex flex-col gap-6">
@@ -59,15 +78,23 @@ export function LoginForm({
 									<Input
 										id="email"
 										type="email"
+										autoComplete="email"
 										value={email}
 										onChange={e => setEmail(e.target.value)}
 										placeholder="m@example.com"
 										required
 									/>
 								</div>
-								<Button type="submit" className="w-full" disabled={isLoading}>
+								{!canSendOtp && (
+									<p role="status" className="text-sm text-muted-foreground">
+										目前無法寄送驗證碼，請稍後再試。
+									</p>
+								)}
+								<Button type="submit" className="w-full" disabled={!canRequest}>
 									{isLoading ? (
 										<Loader2 className="animate-spin" />
+									) : address === cooldownEmail ? (
+										'請稍候再寄送'
 									) : (
 										'使用 Email 繼續'
 									)}
@@ -80,14 +107,15 @@ export function LoginForm({
 							className="px-8 py-12 lg:px-12 lg:py-20"
 							onSubmit={e => {
 								e.preventDefault()
-								onVerifyOtp(email.trim(), otp.trim())
+								onVerifyOtp(address, otp.trim())
 							}}
 						>
 							<div className="flex flex-col gap-6">
 								<div className="flex flex-col items-center text-center">
 									<h1 className="text-2xl font-bold">歡迎使用 Belly Buddy</h1>
 									<p className="text-balance text-muted-foreground">
-										請輸入您收到的 OTP 以登入或註冊，找到你的 Belly Buddy。
+										請輸入寄到 <strong className="break-all">{address}</strong>{' '}
+										的驗證碼。
 									</p>
 								</div>
 								<div className="grid gap-2">
@@ -97,6 +125,7 @@ export function LoginForm({
 										inputMode="numeric"
 										autoComplete="one-time-code"
 										pattern="[0-9]{6}"
+										maxLength={6}
 										type="text"
 										value={otp}
 										onChange={e => setOtp(e.target.value)}
@@ -109,6 +138,14 @@ export function LoginForm({
 								</Button>
 								<Button
 									type="button"
+									variant="outline"
+									disabled={!canRequest}
+									onClick={() => void requestCode()}
+								>
+									{address === cooldownEmail ? '請稍候再重寄' : '重寄驗證碼'}
+								</Button>
+								<Button
+									type="button"
 									variant="ghost"
 									disabled={isLoading}
 									onClick={() => {
@@ -116,7 +153,7 @@ export function LoginForm({
 										onChangeEmail()
 									}}
 								>
-									返回 Email 或重寄
+									更換 Email
 								</Button>
 							</div>
 						</Form>
