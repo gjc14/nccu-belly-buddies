@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useFetcher, useNavigate } from 'react-router'
+import { Link, useFetcher } from 'react-router'
 
-import { Clock, MapPin, Star, Users } from 'lucide-react'
+import { Clock, MapPin, Star, Users, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Avatar, AvatarFallback, AvatarImage } from '~/components/ui/avatar'
@@ -45,7 +45,6 @@ export function RoomList({
 	userId: string
 	restaurantRatings: Record<string, number>
 }) {
-	const navigate = useNavigate()
 	const join = useFetcher<typeof joinRoom>()
 	const review = useFetcher<typeof rateRestaurant>()
 	const [reviewRoomId, setReviewRoomId] = useState<string | null>(null)
@@ -65,13 +64,7 @@ export function RoomList({
 		)
 	}
 
-	const handleCardClick = (roomId: string) => {
-		navigate(`/restaurant/${roomId}`)
-	}
-
-	const handleReviewsClick = (e: React.MouseEvent, restaurantId: string) => {
-		e.stopPropagation() // 防止卡片點擊事件觸發
-
+	const handleReviewsClick = (restaurantId: string) => {
 		// 檢查用戶是否已經評過分
 		if (restaurantRatings[restaurantId]) {
 			toast.info(
@@ -104,24 +97,21 @@ export function RoomList({
 		)
 	}
 
-	if (groups.length === 0) {
-		return <p className="text-muted-foreground">目前沒有可加入的飯局。</p>
-	}
-
 	return (
 		<>
 			<div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
 				{groups.map(group => (
-					<Card
-						key={group.id}
-						className="overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
-						onClick={() => handleCardClick(group.id)}
-					>
+					<Card key={group.id} className="overflow-hidden flex flex-col">
 						<CardHeader className="pb-3">
 							<div className="flex justify-between items-start">
 								<div>
 									<CardTitle>
-										{group.name}
+										<Link
+											className="underline-offset-4 hover:underline focus-visible:underline"
+											to={`/restaurant/${group.id}`}
+										>
+											{group.name}
+										</Link>
 										<span className="text-sm ml-2">
 											@ {group.restaurant?.name}
 										</span>
@@ -157,17 +147,24 @@ export function RoomList({
 							</div>
 							<div className="flex items-center text-sm">
 								<Clock className="mr-2 h-4 w-4 opacity-70" />
-								{/* Format startTime (Date object) for display */}
 								<span>
-									{group.startTime
-										? new Date(group.startTime).toLocaleTimeString('en-US', {
-												weekday: 'short',
-												timeZone: 'Asia/Taipei',
-												hour: 'numeric',
-												minute: '2-digit',
-												hour12: true,
-											})
-										: 'Time TBD'}
+									{group.startTime?.toLocaleString('zh-TW', {
+										month: 'numeric',
+										day: 'numeric',
+										weekday: 'short',
+										timeZone: 'Asia/Taipei',
+										hour: 'numeric',
+										minute: '2-digit',
+										hour12: false,
+									}) ?? '時間未定'}
+								</span>
+							</div>
+							<div className="flex items-center text-sm">
+								<Wallet className="mr-2 h-4 w-4 opacity-70" />
+								<span>
+									{group.proposedBudget === null
+										? '未填預算'
+										: `每人預算 NT$ ${group.proposedBudget.toLocaleString('zh-TW')}`}
 								</span>
 							</div>
 							<div className="flex items-center text-sm">
@@ -191,7 +188,9 @@ export function RoomList({
 										: ''
 								}`}
 								disabled={!group.restaurantID}
-								onClick={e => handleReviewsClick(e, group.restaurantID || '')}
+								onClick={() => {
+									if (group.restaurantID) handleReviewsClick(group.restaurantID)
+								}}
 							>
 								<Star
 									className={`mr-1 h-4 w-4 ${
@@ -205,10 +204,7 @@ export function RoomList({
 									: '評分'}
 							</Button>
 							<Button
-								onClick={e => {
-									e.stopPropagation()
-									handleJoinRoom(group)
-								}}
+								onClick={() => handleJoinRoom(group)}
 								disabled={
 									join.state !== 'idle' ||
 									new Set(group.groupMembers.map(member => member.userId))
@@ -217,7 +213,7 @@ export function RoomList({
 									group.groupMembers.some(member => member.userId === userId)
 								} // Assuming currentPeople and numofPeople are in Room type
 							>
-								Join
+								加入飯局
 							</Button>
 						</CardFooter>
 					</Card>
