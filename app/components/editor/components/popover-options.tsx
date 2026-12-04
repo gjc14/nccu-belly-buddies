@@ -1,3 +1,5 @@
+import type { JSX } from 'react'
+
 import { Editor } from '@tiptap/react'
 import { ChevronDown } from 'lucide-react'
 

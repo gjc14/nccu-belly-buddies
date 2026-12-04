@@ -34,25 +34,39 @@ import {
 	DialogTitle,
 } from '~/components/ui/dialog'
 import { Textarea } from '~/components/ui/textarea'
-import { authClient } from '~/lib/auth/auth-client'
+import { useActionSuccess } from '~/hooks/use-action-success'
 
+import type { action as submitComment } from '../../api/comment'
+import type { action as manageRoom } from '../../api/group'
+import type { action as leaveRoom } from '../../api/membership'
 import { EditRoomForm } from './edit-room-form'
 import type { Room } from './room-list'
 
-export function MyRoomsList({ rooms }: { rooms: Room[] }) {
+export function MyRoomsList({
+	rooms,
+	userId,
+}: {
+	rooms: Room[]
+	userId: string
+}) {
 	const navigate = useNavigate()
-	const fetcher = useFetcher()
-	const { data } = authClient.useSession()
+	const membership = useFetcher<typeof leaveRoom>()
+	const group = useFetcher<typeof manageRoom>()
+	const comment = useFetcher<typeof submitComment>()
 	const [roomToDelete, setRoomToDelete] = useState<string | null>(null)
 	const [commentRoomId, setCommentRoomId] = useState<string | null>(null)
 	const [commentText, setCommentText] = useState<string>('')
 	const [editRoomOpen, setEditRoomOpen] = useState<boolean>(false)
 	const [roomToEdit, setRoomToEdit] = useState<Room | null>(null)
 
-	const isSubmitting = fetcher.state === 'submitting'
+	useActionSuccess(group.state, group.data, () => setRoomToDelete(null))
+	useActionSuccess(comment.state, comment.data, () => {
+		setCommentText('')
+		setCommentRoomId(null)
+	})
 
 	const handleLeaveRoom = (roomId: string) => {
-		fetcher.submit(
+		membership.submit(
 			{},
 			{
 				action: `/api/membership/${roomId}`,
@@ -62,7 +76,7 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 	}
 
 	const handleDeleteRoom = () => {
-		fetcher.submit(
+		group.submit(
 			{ action: 'delete' },
 			{
 				action: `/api/group/${roomToDelete}`,
@@ -72,9 +86,7 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 	}
 
 	const handleCardClick = (room: Room) => {
-		navigate(`/restaurant/${room.id}`, {
-			state: room,
-		})
+		navigate(`/restaurant/${room.id}`)
 	}
 
 	const handleCommentClick = (e: React.MouseEvent, resId: string) => {
@@ -88,7 +100,7 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 			return
 		}
 
-		fetcher.submit(
+		comment.submit(
 			{
 				restaurantId: commentRoomId,
 				content: commentText,
@@ -98,9 +110,6 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 				method: 'post',
 			},
 		)
-
-		setCommentText('')
-		setCommentRoomId(null)
 	}
 
 	const handleEditClick = (e: React.MouseEvent, room: Room) => {
@@ -162,7 +171,7 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 										</Avatar>
 									)}
 									<span className="text-xs text-muted-foreground mt-1">
-										{room.creatorId === data?.user.id ? 'You' : 'Host'}
+										{room.creatorId === userId ? 'You' : 'Host'}
 									</span>
 								</div>
 							</div>
@@ -174,12 +183,17 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 							</div>
 							<div className="flex items-center text-sm">
 								<Clock className="mr-2 h-4 w-4 opacity-70" />
-								<span>{room.startTime?.toDateString()}</span>
+								<span>
+									{room.startTime?.toLocaleString('zh-TW', {
+										timeZone: 'Asia/Taipei',
+									})}
+								</span>
 							</div>
 							<div className="flex items-center text-sm">
 								<Users className="mr-2 h-4 w-4 opacity-70" />
 								<span>
-									{room.groupMembers.length} / {room.numofPeople} people
+									{new Set(room.groupMembers.map(member => member.userId)).size}{' '}
+									/ {room.numofPeople} people
 								</span>
 							</div>
 						</CardContent>
@@ -188,13 +202,14 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 								variant="ghost"
 								size="sm"
 								className="text-muted-foreground hover:text-foreground p-0"
+								disabled={!room.restaurantID}
 								onClick={e => handleCommentClick(e, room.restaurantID || '')}
 							>
 								<MessageSquare className="mr-1 h-4 w-4" />
 								Comment
 							</Button>
 
-							{room.creatorId === data?.user.id ? (
+							{room.creatorId === userId ? (
 								<div className="flex gap-2" onClick={e => e.stopPropagation()}>
 									<Button
 										variant="outline"
@@ -223,6 +238,7 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 										e.stopPropagation()
 										handleLeaveRoom(room.id)
 									}}
+									disabled={membership.state !== 'idle'}
 								>
 									Leave Room
 								</Button>
@@ -246,7 +262,13 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>Cancel</AlertDialogCancel>
-						<AlertDialogAction onClick={handleDeleteRoom}>
+						<AlertDialogAction
+							disabled={group.state !== 'idle'}
+							onClick={event => {
+								event.preventDefault()
+								handleDeleteRoom()
+							}}
+						>
 							Delete
 						</AlertDialogAction>
 					</AlertDialogFooter>
@@ -268,13 +290,19 @@ export function MyRoomsList({ rooms }: { rooms: Room[] }) {
 							value={commentText}
 							onChange={e => setCommentText(e.target.value)}
 							rows={4}
+							maxLength={2000}
 						/>
 					</div>
 					<DialogFooter>
 						<DialogClose asChild>
 							<Button variant="outline">取消</Button>
 						</DialogClose>
-						<Button onClick={handleCommentSubmit}>提交留言</Button>
+						<Button
+							disabled={comment.state !== 'idle'}
+							onClick={handleCommentSubmit}
+						>
+							提交留言
+						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>

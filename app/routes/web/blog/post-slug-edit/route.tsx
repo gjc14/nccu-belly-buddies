@@ -1,7 +1,5 @@
-import { redirect } from 'react-router'
+import { redirect, type LoaderFunctionArgs } from 'react-router'
 
-import type { Route } from './+types/route'
-
-export const loader = async ({ params }: Route.LoaderArgs) => {
+export const loader = async ({ params }: LoaderFunctionArgs) => {
 	return redirect('/admin/blog/' + params.postSlug)
 }

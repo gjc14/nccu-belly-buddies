@@ -1,76 +1,75 @@
 import { redirect } from 'react-router'
 
+import { and, eq } from 'drizzle-orm'
+import { z } from 'zod'
+
 import { auth } from '~/lib/auth/auth.server'
 import { db } from '~/lib/db/db.server'
-import { rating } from '~/lib/db/schema/rating'
+import { rating, restaurant } from '~/lib/db/schema'
+import type { ConventionalActionResponse } from '~/lib/utils'
 
 import type { Route } from './+types/rating'
 
-/**
- * encType: form
- * {
- * 	restaurantId: string;
- *  score: number; // 1-5
- * }
- * @returns
- */
-export async function action({ request }: { request: Request }) {
-	const session = await auth.api.getSession(request)
+export async function action({
+	request,
+	params,
+}: Route.ActionArgs): Promise<ConventionalActionResponse> {
+	if (request.method !== 'POST') throw new Response(null, { status: 405 })
+	const session = await auth.api.getSession({ headers: request.headers })
 	if (!session) throw redirect('/auth')
 
-	const user = session.user
-	const formData = await request.formData()
-	const restaurantId = formData.get('restaurantId')?.toString()
-	const score = Number(formData.get('score'))
+	const form = await request.formData()
+	const id = z.string().uuid().safeParse(params.id)
+	const parsed = z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(5)
+		.safeParse(form.get('score'))
+	if (!id.success || !parsed.success)
+		return { err: '請選擇有效的餐廳及 1 至 5 星' }
 
-	if (!restaurantId || !score) {
-		return { err: '請提供餐廳ID和評分' }
-	}
+	return db.transaction(async tx => {
+		const [target] = await tx
+			.select({ id: restaurant.id })
+			.from(restaurant)
+			.where(eq(restaurant.id, id.data))
+			.for('update')
+		if (!target) return { err: '找不到餐廳' }
 
-	// 只能評一次
-	const exists = await db.query.rating.findFirst({
-		where: (r, { eq, and }) =>
-			and(eq(r.restaurantId, restaurantId), eq(r.userId, user.id)),
-	})
-	if (exists) {
-		return { err: '你已經評分過了' }
-	}
-
-	const result = await db
-		.insert(rating)
-		.values({
-			userId: user.id,
-			restaurantId,
-			score,
+		const exists = await tx.query.rating.findFirst({
+			where: and(
+				eq(rating.restaurantId, id.data),
+				eq(rating.userId, session.user.id),
+			),
 		})
-		.returning()
+		if (exists) return { err: '你已經評分過了' }
 
-	return { msg: '評分成功', data: result[0] }
+		await tx.insert(rating).values({
+			userId: session.user.id,
+			restaurantId: id.data,
+			score: parsed.data,
+		})
+		return { msg: '評分成功' }
+	})
 }
 
-export const loader = async ({ request }: Route.LoaderArgs) => {
-	const url = new URL(request.url)
+export async function loader({ request, params }: Route.LoaderArgs) {
+	const session = await auth.api.getSession({ headers: request.headers })
+	if (!session) throw redirect('/auth')
+	const restaurantId =
+		params.id === 'find'
+			? new URL(request.url).searchParams.get('restaurantId')
+			: params.id
+	const id = z.string().uuid().safeParse(restaurantId)
+	if (!id.success) throw new Response('無效的餐廳 ID', { status: 400 })
 
-	const searchParams = url.searchParams
-
-	const restaurantId = searchParams.get('restaurantId')
-	const userId = searchParams.get('userId')
-
-	if (!restaurantId || !userId) {
-		throw new Response('請提供餐廳ID和用戶ID', { status: 400 })
-	}
-
-	// Getting rating result if exists
-	const rating = await db.query.rating.findFirst({
-		where(fields, operators) {
-			return operators.and(
-				operators.eq(fields.restaurantId, restaurantId),
-				operators.eq(fields.userId, userId),
-			)
-		},
+	const result = await db.query.rating.findFirst({
+		where: and(
+			eq(rating.restaurantId, id.data),
+			eq(rating.userId, session.user.id),
+		),
+		columns: { score: true },
 	})
-
-	console.log('rating', rating)
-
-	return { rating }
+	return { rating: result ?? null }
 }

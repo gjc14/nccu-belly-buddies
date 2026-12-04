@@ -26,7 +26,10 @@ import {
 import { Input } from '~/components/ui/input'
 import { Label } from '~/components/ui/label'
 import { Textarea } from '~/components/ui/textarea'
-import { restaurant } from '~/lib/db/schema'
+import { useActionSuccess } from '~/hooks/use-action-success'
+import type { restaurant } from '~/lib/db/schema'
+
+import type { action } from '../../api/group'
 
 import type { loader } from '../../api/restaurant'
 
@@ -53,13 +56,12 @@ const getFoodEmoji = (restaurantName: string): string => {
 }
 
 export function CreateRoomForm({ isOpen, onClose }: CreateRoomFormProps) {
-	const fetcher = useFetcher()
+	const fetcher = useFetcher<typeof action>()
 	const loadFetcher = useFetcher<typeof loader>()
 	const [formData, setFormData] = useState({
 		groupName: '', // Changed from restaurantName
 		groupDescription: '', // Changed from description
 		restaurantID: '', // New field
-		status: 'active', // New field, default 'active'
 		proposedBudget: '', // New field
 		foodPreference: '', // New field
 		numofPeople: 4, // Changed from maxPeople
@@ -75,11 +77,11 @@ export function CreateRoomForm({ isOpen, onClose }: CreateRoomFormProps) {
 	) // id
 	const restaurantFetchedRef = useRef(false)
 
-	const isSubmitting = fetcher.state === 'submitting'
+	const isSubmitting = fetcher.state !== 'idle'
+	useActionSuccess(fetcher.state, fetcher.data, onClose)
 	const isLoading = loadFetcher.state === 'loading'
 
 	useEffect(() => {
-		console.log('Loaded restaurants:', loadFetcher.data)
 		if (loadFetcher.data) {
 			setRestaurants(loadFetcher.data?.restaurants || [])
 		}
@@ -105,7 +107,6 @@ export function CreateRoomForm({ isOpen, onClose }: CreateRoomFormProps) {
 			groupName: formData.groupName,
 			groupDescription: formData.groupDescription,
 			restaurantID: selectedRestaurant,
-			status: formData.status,
 			proposedBudget: formData.proposedBudget,
 			foodPreference: formData.foodPreference,
 			numofPeople: formData.numofPeople, // Will be sent as string

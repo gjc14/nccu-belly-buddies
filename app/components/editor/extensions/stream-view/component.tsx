@@ -80,12 +80,9 @@ export default (props: NodeViewProps) => {
 				)}
 			</div>
 
-			<ReactMarkdown
-				remarkPlugins={[remarkGfm]}
-				className={'text-muted-foreground'}
-			>
-				{completion}
-			</ReactMarkdown>
+			<div className="text-muted-foreground">
+				<ReactMarkdown remarkPlugins={[remarkGfm]}>{completion}</ReactMarkdown>
+			</div>
 
 			{isLoading && <Loader className="animate-spin-slow" />}
 		</NodeViewWrapper>

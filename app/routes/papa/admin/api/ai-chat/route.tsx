@@ -3,7 +3,7 @@ import { type ActionFunctionArgs } from 'react-router'
 import { anthropic } from '@ai-sdk/anthropic'
 import { google } from '@ai-sdk/google'
 import { openai } from '@ai-sdk/openai'
-import type { CoreMessage, CoreTool, StreamTextResult } from 'ai'
+import type { CoreMessage } from 'ai'
 import { streamText } from 'ai'
 
 import { validateAdminSession } from '~/routes/papa/auth/utils'
@@ -48,9 +48,7 @@ export async function action({ request }: ActionFunctionArgs) {
 		}: { prompt?: string; messages?: CoreMessage[] } & ChatAPICustomBody =
 			await request.json()
 
-		let result:
-			| StreamTextResult<Record<string, CoreTool<any, any>>>
-			| undefined = undefined
+		let result: ReturnType<typeof streamText> | undefined
 
 		if (googleModels.includes(provider as (typeof googleModels)[number])) {
 			result = await streamText({

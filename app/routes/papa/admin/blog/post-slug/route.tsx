@@ -41,7 +41,7 @@ export default function AdminSlugPost() {
 	const isNavigating = fetcher.state === 'loading'
 
 	useEffect(() => {
-		if (fetcher.state === 'loading' && fetcher.data) {
+		if (fetcher.state === 'loading' && fetcher.data && 'data' in fetcher.data) {
 			if (fetcher.formMethod === 'DELETE') {
 				fetcher.data.data && navigate('/admin/blog')
 			}

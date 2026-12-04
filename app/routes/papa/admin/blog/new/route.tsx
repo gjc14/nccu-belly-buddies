@@ -51,7 +51,7 @@ export default function AdminNewPost() {
 	const isNavigating = navigation.state === 'loading'
 
 	useEffect(() => {
-		if (fetcher.state === 'loading' && fetcher.data) {
+		if (fetcher.state === 'loading' && fetcher.data && 'data' in fetcher.data) {
 			const { data } = fetcher.data
 			if (data) {
 				navigate(`/admin/blog/${data.slug}`)

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 // example-plugin/example-admin-page/route.tsx
 import { Form, useFetcher } from 'react-router'
 
@@ -13,6 +14,9 @@ import {
 	DialogTrigger,
 } from '~/components/ui/dialog'
 import { Input } from '~/components/ui/input'
+// Admin route does not need metadata, which is for seo
+
+import { useActionSuccess } from '~/hooks/use-action-success'
 import { db } from '~/lib/db/db.server'
 import {
 	AdminActions,
@@ -25,15 +29,15 @@ import {
 	AdminDataTableMoreMenu,
 	DataTable,
 } from '~/routes/papa/admin/components/data-table'
-// Admin route does not need metadata, which is for seo
-
+import { validateAdminSession } from '~/routes/papa/auth/utils'
 import { action } from '~/routes/web/api/restaurant'
 
 import type { Route } from './+types/route'
 
 export { action }
 
-export const loader = async () => {
+export const loader = async ({ request }: Route.LoaderArgs) => {
+	await validateAdminSession(request)
 	const restaurants = await db.query.restaurant.findMany()
 
 	return { restaurants }
@@ -43,14 +47,16 @@ export default function AdminExample({ loaderData }: Route.ComponentProps) {
 	const { restaurants } = loaderData
 	const fetcher = useFetcher<typeof action>()
 
-	const isSubmitting = fetcher.state === 'submitting'
+	const [open, setOpen] = useState(false)
+	const isSubmitting = fetcher.state !== 'idle'
+	useActionSuccess(fetcher.state, fetcher.data, () => setOpen(false))
 
 	return (
 		<AdminSectionWrapper>
 			<AdminHeader>
 				<AdminTitle title="Restaurant"></AdminTitle>
 				<AdminActions>
-					<Dialog>
+					<Dialog open={open} onOpenChange={setOpen}>
 						<DialogTrigger asChild>
 							<Button>Create New Restaurant</Button>
 						</DialogTrigger>
@@ -89,6 +95,8 @@ export default function AdminExample({ loaderData }: Route.ComponentProps) {
 										name="rating"
 										placeholder="Rating"
 										type="number"
+										min={0}
+										max={5}
 										required
 									/>
 									<Button type="submit" disabled={isSubmitting}>
@@ -115,7 +123,7 @@ const columns: ColumnDef<LoaderData['restaurants'][number]>[] = [
 		accessorKey: 'id',
 		header: 'Edit',
 		cell: ({ row }) => {
-			const fetcher = useFetcher()
+			const fetcher = useFetcher<typeof action>()
 
 			const id = row.original.id
 			const name = row.original.name

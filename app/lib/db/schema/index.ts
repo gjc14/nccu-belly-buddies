@@ -7,3 +7,5 @@ export * from './group'
 export * from './restaurant'
 export * from './comment'
 export * from './rating'
+
+export * from './report'

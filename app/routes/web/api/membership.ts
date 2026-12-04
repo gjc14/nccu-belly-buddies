@@ -1,10 +1,12 @@
 import { redirect } from 'react-router'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
+import { z } from 'zod'
 
 import { auth } from '~/lib/auth/auth.server'
 import { db } from '~/lib/db/db.server'
-import * as schema from '~/lib/db/schema'
+import { countRoomMembers, lockRoom } from '~/lib/db/room.server'
+import { group, groupMember } from '~/lib/db/schema'
 import type { ConventionalActionResponse } from '~/lib/utils'
 
 import type { Route } from './+types/membership'
@@ -12,173 +14,95 @@ import type { Route } from './+types/membership'
 export async function action({
 	request,
 	params,
-}: {
-	request: Request
-	params: { id: string }
-}) {
-	const session = await auth.api.getSession(request)
+}: Route.ActionArgs): Promise<ConventionalActionResponse> {
+	const session = await auth.api.getSession({ headers: request.headers })
 	if (!session) throw redirect('/auth')
+	const { method } = request
+	if (method !== 'POST' && method !== 'DELETE') {
+		throw new Response(null, {
+			status: 405,
+			headers: { Allow: 'GET, POST, DELETE' },
+		})
+	}
 
 	const groupId = params.id
-	// 以下可以開始處理 user 與 membership id
-	// ...
+	if (!z.string().uuid().safeParse(groupId).success)
+		return { err: '無效的房間 ID' }
+	const userId = session.user.id
+	const membership = and(
+		eq(groupMember.groupId, groupId),
+		eq(groupMember.userId, userId),
+	)
 
-	const user = session.user
+	return db.transaction(async tx => {
+		const room = await lockRoom(tx, groupId)
+		if (!room) return { err: '找不到房間' }
 
-	switch (request.method) {
-		case 'POST': {
-			// 1. Get group info (including member limit)
-			const group = await db.query.group.findFirst({
-				where: eq(schema.group.id, groupId),
-				columns: {
-					id: true,
-					name: true,
-					numofPeople: true,
-					status: true,
-				},
+		if (method === 'POST') {
+			const existing = await tx.query.groupMember.findFirst({
+				where: membership,
 			})
-
-			if (!group) {
-				return {
-					msg: 'Group not found.',
-					data: null,
-				} satisfies ConventionalActionResponse
+			if (existing) return { err: '你已經加入這個房間了' }
+			if (room.status !== 'active' && room.status !== 'full') {
+				return { err: '這個房間不開放加入' }
 			}
 
-			// 2. Count current members in group
-			const userCount = await db
-				.select({ count: sql<number>`COUNT(*)` })
-				.from(schema.groupMember)
-				.where(eq(schema.groupMember.groupId, groupId))
-
-			const groupData = await db
-				.select({ numOfPeople: schema.group.numofPeople })
-				.from(schema.group)
-				.where(eq(schema.group.id, groupId))
-
-			// 3. Check if user count >= group's member limit
-			if (userCount[0].count >= groupData[0].numOfPeople) {
-				console.log(`Group ${groupId} is full. Cannot add more members.`)
-				await db
-					.update(schema.group)
-					.set({ status: 'full' })
-					.where(eq(schema.group.id, groupId))
-
-				return {
-					msg: '群組已滿，無法新增成員。',
-					data: null,
-				} satisfies ConventionalActionResponse
+			const memberCount = await countRoomMembers(tx, groupId)
+			if (memberCount >= room.numofPeople) {
+				if (room.status !== 'full') {
+					await tx
+						.update(group)
+						.set({ status: 'full' })
+						.where(eq(group.id, groupId))
+				}
+				return { err: '房間已滿' }
 			}
-
-			// 4. Check if user is already a member
-			const existingMember = await db.query.groupMember.findFirst({
-				where: and(
-					eq(schema.groupMember.userId, user.id),
-					eq(schema.groupMember.groupId, groupId),
-				),
-			})
-
-			if (existingMember) {
-				return {
-					msg: '你已經是這個群組的成員了。',
-					data: null,
-				} satisfies ConventionalActionResponse
-			}
-
-			// 5. Insert new member
-			await db.insert(schema.groupMember).values({
-				groupId: groupId,
-				userId: user.id,
-			})
-
-			if (userCount[0].count + 1 === groupData[0].numOfPeople) {
-				await db
-					.update(schema.group)
-					.set({ status: 'full' })
-					.where(eq(schema.group.id, groupId))
-			}
-
-			const updatedGroup = await db.query.group.findFirst({
-				where: eq(schema.group.id, groupId),
-				with: {
-					restaurant: true,
-					creator: true,
-					groupMembers: true,
-				},
-			})
-
-			return {
-				msg: '新成員已加入',
-				data: updatedGroup,
-			} satisfies ConventionalActionResponse
+			await tx.insert(groupMember).values({ groupId, userId })
+			await tx
+				.update(group)
+				.set({
+					status: memberCount + 1 >= room.numofPeople ? 'full' : 'active',
+				})
+				.where(eq(group.id, groupId))
+			return { msg: '已加入房間' }
 		}
-		case 'PUT':
-			const updatedMember = await db
-				.update(schema.groupMember)
-				.set({ role: 'Admin' })
-				.where(
-					and(
-						eq(schema.groupMember.userId, user.id),
-						eq(schema.groupMember.groupId, groupId),
-					),
-				)
-			return {
-				msg: '成員已升級為管理員',
-				data: updatedMember,
-			} satisfies ConventionalActionResponse
 
-		case 'DELETE':
-			const leaveGroup = await db
-				.delete(schema.groupMember)
-				.where(
-					and(
-						eq(schema.groupMember.userId, user.id),
-						eq(schema.groupMember.groupId, groupId),
-					),
-				)
+		if (room.creatorId === userId) return { err: '房主須先移交或刪除房間' }
+		const removed = await tx
+			.delete(groupMember)
+			.where(membership)
+			.returning({ userId: groupMember.userId })
+		if (!removed.length) return { err: '你尚未加入這個房間' }
 
-			return {
-				msg: '成員已退出',
-				data: leaveGroup,
-			} satisfies ConventionalActionResponse
-		default:
-			throw new Response('', {
-				status: 405,
-				statusText: 'Method Not Allowed',
-			})
-	}
+		if (
+			room.status === 'full' &&
+			(await countRoomMembers(tx, groupId)) < room.numofPeople
+		) {
+			await tx
+				.update(group)
+				.set({ status: 'active' })
+				.where(eq(group.id, groupId))
+		}
+		return { msg: '已退出房間' }
+	})
 }
 
-// Loader 負責處理 GET request
 export async function loader({ request, params }: Route.LoaderArgs) {
-	// 如果沒有登入，重新導向登入頁面
-	const session = await auth.api.getSession(request)
+	const session = await auth.api.getSession({ headers: request.headers })
 	if (!session) throw redirect('/auth')
+	if (!z.string().uuid().safeParse(params.id).success)
+		throw new Response(null, { status: 404 })
 
-	const membershipId = params.id // 我有在 app/routes/web/routes.ts 設定 /:id
-	const user = session.user
-	const { groupId } = await request.json()
-	// 取得使用者加入的群組
-	const userGroups = await db.query.groupMember.findMany({
-		where: (groupMemberTable, { eq }) => eq(groupMemberTable.userId, user.id),
-		with: {
-			group: true, // 連結群組表，拿群組資料
-		},
-	})
-
-	// 取得群組成員資料
-	const membersInGroup = await db.query.groupMember.findMany({
-		where: (groupMemberTable, { eq }) => eq(groupMemberTable.groupId, groupId),
-		with: {
-			user: true, // 一併帶出使用者資料
-		},
-	})
-
-	// 返回資料
-	return {
-		api: '成員',
-		id: membershipId,
-		members: membersInGroup,
-		userGroups: userGroups,
-	}
+	const [members, userGroups] = await Promise.all([
+		db.query.groupMember.findMany({
+			where: eq(groupMember.groupId, params.id),
+			columns: { userId: true },
+			with: { user: { columns: { name: true, image: true } } },
+		}),
+		db.query.groupMember.findMany({
+			where: eq(groupMember.userId, session.user.id),
+			with: { group: true },
+		}),
+	])
+	return { api: '成員', id: params.id, members, userGroups }
 }

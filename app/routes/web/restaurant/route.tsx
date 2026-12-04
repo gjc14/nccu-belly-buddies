@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
-import { useFetcher, useLocation, useNavigate } from 'react-router'
+import { useState } from 'react'
+import { Link, redirect, useFetcher } from 'react-router'
 
+import { eq } from 'drizzle-orm'
 import { ArrowLeft, Clock, MapPin, Users } from 'lucide-react'
+import { z } from 'zod'
 
 import { Avatar, AvatarFallback, AvatarImage } from '~/components/ui/avatar'
 import { Button } from '~/components/ui/button'
@@ -12,79 +14,61 @@ import {
 	CardHeader,
 	CardTitle,
 } from '~/components/ui/card'
-import { authClient } from '~/lib/auth/auth-client'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from '~/components/ui/dialog'
+import { Textarea } from '~/components/ui/textarea'
+import { useActionSuccess } from '~/hooks/use-action-success'
+import { auth } from '~/lib/auth/auth.server'
+import { signInPath } from '~/lib/auth/return-to'
+import { db } from '~/lib/db/db.server'
+import { roomRelations } from '~/lib/db/room.server'
+import { group } from '~/lib/db/schema'
 
 import type { action } from '../api/membership'
+import type { action as reportRoom } from '../api/report'
 import { AppShell } from '../index/components/app-shell'
-import type { Room } from '../index/components/room-list'
+import type { Route } from './+types/route'
 
-export default function RestaurantDetails() {
+export async function loader({ request, params }: Route.LoaderArgs) {
+	const session = await auth.api.getSession({ headers: request.headers })
+	if (!session) throw redirect(signInPath(request))
+	if (!z.string().uuid().safeParse(params.id).success)
+		throw new Response(null, { status: 404 })
+
+	const room = await db.query.group.findFirst({
+		where: eq(group.id, params.id),
+		with: roomRelations,
+	})
+	if (!room) throw new Response(null, { status: 404 })
+	return { room, userId: session.user.id }
+}
+
+export default function RestaurantDetails({
+	loaderData,
+}: Route.ComponentProps) {
+	const { room, userId } = loaderData
 	const fetcher = useFetcher<typeof action>()
-	const navigate = useNavigate()
-	const roomFromLocation = useLocation().state as Room
-	const [room, setRoom] = useState<Room>(roomFromLocation)
-	const [error, setError] = useState<string | null>(null)
-	const { data } = authClient.useSession()
-
-	const isSubmitting = fetcher.state === 'submitting'
-
-	useEffect(() => {
-		if (fetcher.data) {
-			const groupUpdated = fetcher.data.data
-			if (groupUpdated && 'groupMembers' in groupUpdated) {
-				setRoom(prevRoom => ({
-					...prevRoom,
-					groupMembers: groupUpdated.groupMembers,
-				}))
-			}
-		}
-	}, [fetcher])
-
-	const handleJoinRoom = () => {
-		if (!room || !room.id) {
-			setError('Room not found or invalid room ID.')
-			return
-		}
-
-		fetcher.submit(
-			{},
-			{
-				method: 'post',
-				action: '/api/membership/' + room.id, // Adjust the action URL as needed
-			},
-		)
-	}
-
-	if (error) {
-		return (
-			<AppShell>
-				<div className="container py-6">
-					<p className="text-red-500">{error}</p>
-				</div>
-			</AppShell>
-		)
-	}
-
-	if (!room) {
-		return (
-			<AppShell>
-				<div className="container py-6">
-					<p>Loading...</p>
-				</div>
-			</AppShell>
-		)
-	}
+	const report = useFetcher<typeof reportRoom>()
+	const [reportOpen, setReportOpen] = useState(false)
+	useActionSuccess(report.state, report.data, () => setReportOpen(false))
+	const members = new Set(room.groupMembers.map(member => member.userId))
+	const isSubmitting = fetcher.state !== 'idle'
 
 	return (
 		<AppShell>
 			<div className="container py-6">
-				<Button
-					variant="ghost"
-					className="mb-4 pl-0"
-					onClick={() => navigate(-1)}
-				>
-					<ArrowLeft className="mr-2 h-4 w-4" />
-					Back
+				<Button variant="ghost" className="mb-4 pl-0" asChild>
+					<Link to="/">
+						<ArrowLeft className="mr-2 h-4 w-4" />
+						回飯局列表
+					</Link>
 				</Button>
 
 				<div className="grid gap-6 md:grid-cols-3">
@@ -150,43 +134,86 @@ export default function RestaurantDetails() {
 										<p className="text-sm text-muted-foreground">Host</p>
 									</div>
 								</div>
-
 								<div>
 									<h3 className="font-medium mb-1">Description</h3>
 									<p className="text-sm text-muted-foreground">
 										{room.description}
 									</p>
 								</div>
-
 								<div className="space-y-2">
 									<div className="flex items-center text-sm">
 										<Clock className="mr-2 h-4 w-4 opacity-70" />
-										<span>{room.startTime?.toDateString()}</span>
+										<span>
+											{room.startTime?.toLocaleString('zh-TW', {
+												timeZone: 'Asia/Taipei',
+											})}
+										</span>
 									</div>
 									<div className="flex items-center text-sm">
 										<Users className="mr-2 h-4 w-4 opacity-70" />
 										<span>
-											{room.groupMembers.length} / {room.numofPeople} people
+											{members.size} / {room.numofPeople} people
 										</span>
 									</div>
 								</div>
-
 								<div className="pt-2">
 									<Button
 										className="w-full"
-										onClick={handleJoinRoom}
-										disabled={
-											room.groupMembers.length >= room.numofPeople ||
-											isSubmitting ||
-											room.creatorId === data?.user.id ||
-											room.groupMembers.some(
-												member => member.userId === data?.user.id,
+										onClick={() =>
+											fetcher.submit(
+												{},
+												{
+													method: 'post',
+													action: `/api/membership/${room.id}`,
+												},
 											)
+										}
+										disabled={
+											isSubmitting ||
+											members.size >= room.numofPeople ||
+											room.creatorId === userId ||
+											members.has(userId) ||
+											(room.status !== 'active' && room.status !== 'full')
 										}
 									>
 										Join Meetup
 									</Button>
-								</div>
+									{fetcher.state === 'idle' && fetcher.data && (
+										<p role="status">{fetcher.data.err || fetcher.data.msg}</p>
+									)}
+								</div>{' '}
+								<Dialog open={reportOpen} onOpenChange={setReportOpen}>
+									<DialogTrigger asChild>
+										<Button variant="ghost" className="w-full">
+											檢舉飯局
+										</Button>
+									</DialogTrigger>
+									<DialogContent>
+										<DialogHeader>
+											<DialogTitle>檢舉飯局</DialogTitle>
+											<DialogDescription>
+												請說明原因，內容只會提供給管理員。
+											</DialogDescription>
+										</DialogHeader>
+										<report.Form
+											method="post"
+											action={`/api/report/${room.id}`}
+											className="space-y-4"
+										>
+											<Textarea
+												name="reason"
+												aria-label="檢舉原因"
+												required
+												maxLength={1000}
+											/>
+											<DialogFooter>
+												<Button disabled={report.state !== 'idle'}>
+													送出檢舉
+												</Button>
+											</DialogFooter>
+										</report.Form>
+									</DialogContent>
+								</Dialog>
 							</CardContent>
 						</Card>
 					</div>

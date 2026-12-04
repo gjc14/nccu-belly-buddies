@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useFetcher, useNavigate } from 'react-router'
 
 import { Clock, MapPin, Star, Users } from 'lucide-react'
@@ -23,79 +23,40 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '~/components/ui/dialog'
-import { authClient } from '~/lib/auth/auth-client'
+import { useActionSuccess } from '~/hooks/use-action-success'
 import type { group, groupMember, restaurant, user } from '~/lib/db/schema'
+
+import type { action as joinRoom } from '../../api/membership'
+import type { action as rateRestaurant } from '../../api/rating'
 
 // Define the new Room type based on user's specification
 export type Room = typeof group.$inferSelect & {
 	restaurant: typeof restaurant.$inferSelect | null
-	creator: typeof user.$inferSelect
-	groupMembers: (typeof groupMember.$inferSelect)[]
+	creator: Pick<typeof user.$inferSelect, 'name' | 'image'>
+	groupMembers: Pick<typeof groupMember.$inferSelect, 'userId'>[]
 }
 
 export function RoomList({
 	groups,
+	userId,
+	restaurantRatings,
 }: {
-	groups: Room[] // Updated prop type to use the new Room interface
+	groups: Room[]
+	userId: string
+	restaurantRatings: Record<string, number>
 }) {
 	const navigate = useNavigate()
-	const fetcher = useFetcher()
-	const { data } = authClient.useSession()
+	const join = useFetcher<typeof joinRoom>()
+	const review = useFetcher<typeof rateRestaurant>()
 	const [reviewRoomId, setReviewRoomId] = useState<string | null>(null)
 	const [selectedRating, setSelectedRating] = useState<number>(0)
 	const [hoveredRating, setHoveredRating] = useState<number>(0)
-	const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
-	const [restaurantRatings, setRestaurantRatings] = useState<
-		Record<string, number>
-	>({})
-	const [loadingRatings, setLoadingRatings] = useState<boolean>(false)
+	const isSubmitting = review.state !== 'idle'
 
-	// 獲取所有不重複的餐廳 ID
-	const restaurantIds = groups
-		.map(group => group.restaurantID)
-		.filter((id): id is string => id !== null && id !== '') // Type guard to ensure non-null
-		.filter((id, index, self) => self.indexOf(id) === index) // 移除重複的 restaurant ID
-
-	// 獲取用戶對各餐廳的評分
-	useEffect(() => {
-		if (!data?.user || restaurantIds.length === 0) return
-
-		setLoadingRatings(true)
-
-		// 對每個餐廳獲取評分
-		const fetchRatings = async () => {
-			const ratings: Record<string, number> = {}
-
-			// 為每個不同的餐廳 ID 獲取評分
-			for (const restaurantId of restaurantIds) {
-				try {
-					const response = await fetch(
-						`/api/rating/find?restaurantId=${restaurantId}&userId=${data.user.id}`,
-					)
-					if (response.ok) {
-						const result = await response.json()
-						// 如果找到評分，保存到 state 中
-						if (result.rating && result.rating.score) {
-							ratings[restaurantId] = result.rating.score
-						}
-					}
-				} catch (error) {
-					console.error(
-						`Error fetching rating for restaurant ${restaurantId}:`,
-						error,
-					)
-				}
-			}
-
-			setRestaurantRatings(ratings)
-			setLoadingRatings(false)
-		}
-
-		fetchRatings()
-	}, [data?.user?.id, JSON.stringify(restaurantIds)])
+	useActionSuccess(review.state, review.data, () => setReviewRoomId(null))
 
 	const handleJoinRoom = (room: Room) => {
-		fetcher.submit(
+		join.submit(
 			{},
 			{
 				method: 'post',
@@ -104,10 +65,8 @@ export function RoomList({
 		)
 	}
 
-	const handleCardClick = (roomId: string, room: Room) => {
-		navigate(`/restaurant/${roomId}`, {
-			state: room,
-		}) // Assuming roomId still maps to a restaurant detail page
+	const handleCardClick = (roomId: string) => {
+		navigate(`/restaurant/${roomId}`)
 	}
 
 	const handleReviewsClick = (e: React.MouseEvent, restaurantId: string) => {
@@ -139,29 +98,10 @@ export function RoomList({
 			return
 		}
 
-		setIsSubmitting(true)
-
-		fetcher.submit(
-			{
-				restaurantId: reviewRoomId,
-				score: selectedRating.toString(),
-			},
-			{
-				action: `/api/rating/${reviewRoomId}`,
-				method: 'post',
-			},
+		review.submit(
+			{ score: selectedRating.toString() },
+			{ action: `/api/rating/${reviewRoomId}`, method: 'post' },
 		)
-
-		// 更新本地狀態，這樣用戶就不用等待API響應
-		const updatedRatings = { ...restaurantRatings }
-		updatedRatings[reviewRoomId] = selectedRating
-		setRestaurantRatings(updatedRatings)
-
-		// 成功提交後清空表單狀態
-		setReviewRoomId(null)
-		setSelectedRating(0)
-		setHoveredRating(0)
-		setIsSubmitting(false)
 	}
 
 	return (
@@ -171,7 +111,7 @@ export function RoomList({
 					<Card
 						key={group.id}
 						className="overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
-						onClick={() => handleCardClick(group.id, group)}
+						onClick={() => handleCardClick(group.id)}
 					>
 						<CardHeader className="pb-3">
 							<div className="flex justify-between items-start">
@@ -218,6 +158,7 @@ export function RoomList({
 									{group.startTime
 										? new Date(group.startTime).toLocaleTimeString('en-US', {
 												weekday: 'short',
+												timeZone: 'Asia/Taipei',
 												hour: 'numeric',
 												minute: '2-digit',
 												hour12: true,
@@ -228,7 +169,11 @@ export function RoomList({
 							<div className="flex items-center text-sm">
 								<Users className="mr-2 h-4 w-4 opacity-70" />
 								<span>
-									{group.groupMembers.length} / {group.numofPeople} people{' '}
+									{
+										new Set(group.groupMembers.map(member => member.userId))
+											.size
+									}{' '}
+									/ {group.numofPeople} people{' '}
 								</span>
 							</div>
 						</CardContent>
@@ -241,6 +186,7 @@ export function RoomList({
 										? 'text-yellow-500'
 										: ''
 								}`}
+								disabled={!group.restaurantID}
 								onClick={e => handleReviewsClick(e, group.restaurantID || '')}
 							>
 								<Star
@@ -260,11 +206,11 @@ export function RoomList({
 									handleJoinRoom(group)
 								}}
 								disabled={
-									group.groupMembers.length >= group.numofPeople ||
-									group.creatorId === data?.user.id ||
-									group.groupMembers.some(
-										member => member.userId === data?.user.id,
-									)
+									join.state !== 'idle' ||
+									new Set(group.groupMembers.map(member => member.userId))
+										.size >= group.numofPeople ||
+									group.creatorId === userId ||
+									group.groupMembers.some(member => member.userId === userId)
 								} // Assuming currentPeople and numofPeople are in Room type
 							>
 								Join

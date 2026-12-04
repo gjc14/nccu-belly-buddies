@@ -139,7 +139,7 @@ export const SignInForm = () => {
 								'yo@' +
 								(import.meta.env.DEV
 									? 'papa.cloud'
-									: import.meta.env.VITE_BASE_URL.split('://')[1])
+									: (import.meta.env.VITE_BASE_URL?.split('://')[1] || 'example.com'))
 							}
 							value={email}
 							onChange={e => setEmail(e.target.value)}

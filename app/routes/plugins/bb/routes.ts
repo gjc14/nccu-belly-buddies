@@ -21,4 +21,5 @@ export const bbAdminRoutes = [
 	// 2. direct path start with `/admin`: `route('/admin/custom-route', './where/your/file.tsx')`
 
 	route('restaurant', './routes/plugins/bb/restaurant/route.tsx'),
+	route('reports', './routes/plugins/bb/reports/route.tsx'),
 ] satisfies RouteConfig

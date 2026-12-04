@@ -11,6 +11,7 @@ import { cn } from '~/lib/utils'
 
 export function LoginForm({
 	onLogin,
+	onChangeEmail,
 	showOtpInput,
 	onVerifyOtp,
 	isLoading,
@@ -18,6 +19,7 @@ export function LoginForm({
 	...props
 }: React.ComponentProps<'div'> & {
 	onLogin: (email: string) => void
+	onChangeEmail: () => void
 	showOtpInput: boolean
 	onVerifyOtp: (email: string, otp: string) => void
 	isLoading: boolean
@@ -42,7 +44,7 @@ export function LoginForm({
 							className="px-8 py-12 lg:px-12 lg:py-20"
 							onSubmit={e => {
 								e.preventDefault()
-								onLogin(email)
+								onLogin(email.trim())
 							}}
 						>
 							<div className="flex flex-col gap-6">
@@ -78,7 +80,7 @@ export function LoginForm({
 							className="px-8 py-12 lg:px-12 lg:py-20"
 							onSubmit={e => {
 								e.preventDefault()
-								onVerifyOtp(email, e.currentTarget.otp.value)
+								onVerifyOtp(email.trim(), otp.trim())
 							}}
 						>
 							<div className="flex flex-col gap-6">
@@ -92,6 +94,9 @@ export function LoginForm({
 									<Label htmlFor="otp">輸入 OTP 一次性驗證碼</Label>
 									<Input
 										id="otp"
+										inputMode="numeric"
+										autoComplete="one-time-code"
+										pattern="[0-9]{6}"
 										type="text"
 										value={otp}
 										onChange={e => setOtp(e.target.value)}
@@ -101,6 +106,17 @@ export function LoginForm({
 								</div>
 								<Button type="submit" className="w-full" disabled={isLoading}>
 									{isLoading ? <Loader2 className="animate-spin" /> : '登入'}
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									disabled={isLoading}
+									onClick={() => {
+										setOtp('')
+										onChangeEmail()
+									}}
+								>
+									返回 Email 或重寄
 								</Button>
 							</div>
 						</Form>
@@ -114,10 +130,6 @@ export function LoginForm({
 					</div>
 				</CardContent>
 			</Card>
-			<div className="text-balance text-center text-xs text-muted-foreground [&_a]:underline [&_a]:underline-offset-4 hover:[&_a]:text-primary">
-				點擊「使用 Email 繼續」代表您同意我們的 <a href="#">服務合約</a> 與{' '}
-				<a href="#">使用者政策</a>。
-			</div>
 		</div>
 	)
 }

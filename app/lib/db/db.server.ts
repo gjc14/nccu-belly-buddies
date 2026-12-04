@@ -6,7 +6,7 @@ import 'dotenv/config'
 /**
  * Object Storage
  */
-import { ListBucketsCommand, S3Client } from '@aws-sdk/client-s3'
+import { S3Client } from '@aws-sdk/client-s3'
 import { drizzle } from 'drizzle-orm/node-postgres'
 
 import * as schema from './schema'
@@ -47,16 +47,3 @@ export const S3 =
 				},
 			})
 		: null
-
-if (process.env.NODE_ENV && S3) {
-	S3.send(new ListBucketsCommand({})).then(result => {
-		const isPapaExists = !!result.Buckets?.find(
-			bucket => bucket.Name === (process.env.BUCKET_NAME || 'papa'),
-		)
-		if (!isPapaExists) {
-			console.warn(
-				`Bucket ${process.env.BUCKET_NAME || 'papa'} not found, please create it. Refer to ./README.md`,
-			)
-		}
-	})
-}

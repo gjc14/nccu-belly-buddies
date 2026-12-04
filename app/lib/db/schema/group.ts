@@ -22,7 +22,7 @@ export const group = pgTable('group', {
 		.references(() => user.id),
 
 	restaurantID: uuid('restaurant_id').references(() => restaurant.id, {
-		onDelete: 'cascade',
+		onDelete: 'restrict',
 	}),
 
 	status: text('status').notNull().default('active'),

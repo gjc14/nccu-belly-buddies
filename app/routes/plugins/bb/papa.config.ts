@@ -9,6 +9,7 @@ const config = (): PapaConfig => {
 				url: 'restaurant',
 				iconName: 'chef-hat',
 			},
+			{ title: '飯局檢舉', url: 'reports', iconName: 'flag' },
 		],
 	}
 }

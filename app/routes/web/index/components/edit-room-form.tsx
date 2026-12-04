@@ -26,8 +26,10 @@ import {
 import { Input } from '~/components/ui/input'
 import { Label } from '~/components/ui/label'
 import { Textarea } from '~/components/ui/textarea'
-import { restaurant } from '~/lib/db/schema'
+import { useActionSuccess } from '~/hooks/use-action-success'
+import type { restaurant } from '~/lib/db/schema'
 
+import type { action } from '../../api/group'
 import type { loader } from '../../api/restaurant'
 import type { Room } from './room-list'
 
@@ -38,13 +40,12 @@ interface EditRoomFormProps {
 }
 
 export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
-	const fetcher = useFetcher()
+	const fetcher = useFetcher<typeof action>()
 	const loadFetcher = useFetcher<typeof loader>()
 	const [formData, setFormData] = useState({
 		groupName: '',
 		groupDescription: '',
 		restaurantID: '',
-		status: 'active',
 		proposedBudget: '',
 		foodPreference: '',
 		numofPeople: 4,
@@ -60,7 +61,8 @@ export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
 	) // id
 	const restaurantFetchedRef = useRef(false)
 
-	const isSubmitting = fetcher.state === 'submitting'
+	const isSubmitting = fetcher.state !== 'idle'
+	useActionSuccess(fetcher.state, fetcher.data, onClose)
 	const isLoading = loadFetcher.state === 'loading'
 
 	// Initialize form data when the room changes
@@ -72,15 +74,17 @@ export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
 
 			if (room.startTime) {
 				const date = new Date(room.startTime)
-				dateStr = date.toISOString().split('T')[0]
-				timeStr = date.toTimeString().split(' ')[0].substring(0, 5)
+				const [localDate, localTime] = date
+					.toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' })
+					.split(' ')
+				dateStr = localDate
+				timeStr = localTime.slice(0, 5)
 			}
 
 			setFormData({
 				groupName: room.name || '',
 				groupDescription: room.description || '',
 				restaurantID: room.restaurantID || '',
-				status: room.status || 'active',
 				proposedBudget: room.proposedBudget?.toString() || '',
 				foodPreference: room.foodPreference || '',
 				numofPeople: room.numofPeople || 4,
@@ -106,10 +110,6 @@ export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
 		loadFetcher.load('/api/restaurant/all') // Load restaurants from the API
 	}
 
-	useEffect(() => {
-		loadFetcher.load('/api/restaurant/all') // Load restaurants from the API
-	}, [])
-
 	const handleChange = (
 		e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
 	) => {
@@ -126,7 +126,6 @@ export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
 			groupName: formData.groupName,
 			groupDescription: formData.groupDescription,
 			restaurantID: selectedRestaurant || formData.restaurantID,
-			status: formData.status,
 			proposedBudget: formData.proposedBudget,
 			foodPreference: formData.foodPreference,
 			numofPeople: formData.numofPeople, // Will be sent as string
@@ -138,8 +137,6 @@ export function EditRoomForm({ isOpen, onClose, room }: EditRoomFormProps) {
 			method: 'put', // Using PUT for update
 			action: `/api/group/${room.id}`, // Use the room ID in the route
 		})
-
-		onClose() // Close the dialog after submission
 	}
 
 	return (
