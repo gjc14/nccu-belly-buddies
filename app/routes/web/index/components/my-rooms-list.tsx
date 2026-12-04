@@ -33,8 +33,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '~/components/ui/dialog'
+import { Label } from '~/components/ui/label'
 import { Textarea } from '~/components/ui/textarea'
 import { useActionSuccess } from '~/hooks/use-action-success'
+import { hasMeetupStarted } from '~/lib/room-time'
 
 import type { action as submitComment } from '../../api/comment'
 import type { action as manageRoom } from '../../api/group'
@@ -45,21 +47,28 @@ import type { Room } from './room-list'
 export function MyRoomsList({
 	rooms,
 	userId,
+	transferCandidates,
+	checkedAt,
 }: {
 	rooms: Room[]
 	userId: string
+	transferCandidates: { roomId: string; userId: string; name: string }[]
+	checkedAt: Date
 }) {
 	const navigate = useNavigate()
 	const membership = useFetcher<typeof leaveRoom>()
 	const group = useFetcher<typeof manageRoom>()
+	const transfer = useFetcher<typeof manageRoom>()
 	const comment = useFetcher<typeof submitComment>()
 	const [roomToDelete, setRoomToDelete] = useState<string | null>(null)
+	const [transferRoomId, setTransferRoomId] = useState<string | null>(null)
 	const [commentRoomId, setCommentRoomId] = useState<string | null>(null)
 	const [commentText, setCommentText] = useState<string>('')
 	const [editRoomOpen, setEditRoomOpen] = useState<boolean>(false)
 	const [roomToEdit, setRoomToEdit] = useState<Room | null>(null)
 
 	useActionSuccess(group.state, group.data, () => setRoomToDelete(null))
+	useActionSuccess(transfer.state, transfer.data, () => setTransferRoomId(null))
 	useActionSuccess(comment.state, comment.data, () => {
 		setCommentText('')
 		setCommentRoomId(null)
@@ -186,8 +195,13 @@ export function MyRoomsList({
 								<span>
 									{room.startTime?.toLocaleString('zh-TW', {
 										timeZone: 'Asia/Taipei',
-									})}
+									}) ?? '時間未定'}
 								</span>
+								{hasMeetupStarted(room.startTime, checkedAt) && (
+									<span className="ml-2 text-muted-foreground">
+										已到開始時間
+									</span>
+								)}
 							</div>
 							<div className="flex items-center text-sm">
 								<Users className="mr-2 h-4 w-4 opacity-70" />
@@ -197,7 +211,7 @@ export function MyRoomsList({
 								</span>
 							</div>
 						</CardContent>
-						<CardFooter className="flex justify-between items-center pt-3 border-t">
+						<CardFooter className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t">
 							<Button
 								variant="ghost"
 								size="sm"
@@ -210,7 +224,10 @@ export function MyRoomsList({
 							</Button>
 
 							{room.creatorId === userId ? (
-								<div className="flex gap-2" onClick={e => e.stopPropagation()}>
+								<div
+									className="flex flex-wrap gap-2"
+									onClick={e => e.stopPropagation()}
+								>
 									<Button
 										variant="outline"
 										size="sm"
@@ -219,6 +236,17 @@ export function MyRoomsList({
 										<Edit className="h-4 w-4 mr-1" />
 										Edit
 									</Button>
+									{transferCandidates.some(
+										candidate => candidate.roomId === room.id,
+									) && (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => setTransferRoomId(room.id)}
+										>
+											移交房主
+										</Button>
+									)}
 									<Button
 										variant="destructive"
 										size="sm"
@@ -274,6 +302,68 @@ export function MyRoomsList({
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
+
+			<Dialog
+				open={transferRoomId !== null}
+				onOpenChange={open => {
+					if (!open && transfer.state === 'idle') setTransferRoomId(null)
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>移交房主並退出飯局</DialogTitle>
+						<DialogDescription>
+							接任成員將取得編輯與刪除權限。移交成功後，你會退出這個飯局。
+						</DialogDescription>
+					</DialogHeader>
+					{transferRoomId && (
+						<transfer.Form
+							key={transferRoomId}
+							action={`/api/group/${transferRoomId}`}
+							method="delete"
+							className="space-y-4"
+						>
+							<input type="hidden" name="action" value="assign" />
+							<div className="space-y-2">
+								<Label htmlFor="successor">接任成員</Label>
+								<select
+									id="successor"
+									name="newAdminId"
+									defaultValue=""
+									required
+									disabled={transfer.state !== 'idle'}
+									className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+								>
+									<option value="" disabled>
+										請選擇成員
+									</option>
+									{transferCandidates
+										.filter(candidate => candidate.roomId === transferRoomId)
+										.map(candidate => (
+											<option key={candidate.userId} value={candidate.userId}>
+												{candidate.name}
+											</option>
+										))}
+								</select>
+							</div>
+							<DialogFooter>
+								<DialogClose asChild>
+									<Button
+										type="button"
+										variant="outline"
+										disabled={transfer.state !== 'idle'}
+									>
+										取消
+									</Button>
+								</DialogClose>
+								<Button type="submit" disabled={transfer.state !== 'idle'}>
+									{transfer.state === 'idle' ? '確認移交並退出' : '移交中…'}
+								</Button>
+							</DialogFooter>
+						</transfer.Form>
+					)}
+				</DialogContent>
+			</Dialog>
 
 			<Dialog
 				open={!!commentRoomId}

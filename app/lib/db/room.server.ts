@@ -1,4 +1,13 @@
-import { and, countDistinct, eq, inArray, sql } from 'drizzle-orm'
+import {
+	and,
+	countDistinct,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	or,
+	sql,
+} from 'drizzle-orm'
 
 import type { TransactionType } from './db.server'
 import { group, groupMember } from './schema/group'
@@ -28,12 +37,13 @@ export async function countRoomMembers(tx: TransactionType, id: string) {
 	return result.total
 }
 
-export function hasOpenSeats(
-	room: Pick<typeof group, 'id' | 'status' | 'numofPeople'>,
+export function isDiscoverableRoom(
+	room: Pick<typeof group, 'id' | 'status' | 'numofPeople' | 'startTime'>,
 ) {
 	// Interpret stale legacy "full" flags using actual membership.
 	return and(
 		inArray(room.status, ['active', 'full']),
+		or(isNull(room.startTime), gt(room.startTime, new Date())),
 		sql`(select count(distinct ${sql.identifier(groupMember.userId.name)}) from ${groupMember}
 			where ${sql.identifier(groupMember.groupId.name)} = ${room.id}) < ${room.numofPeople}`,
 	)

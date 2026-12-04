@@ -7,6 +7,7 @@ import { auth } from '~/lib/auth/auth.server'
 import { db } from '~/lib/db/db.server'
 import { countRoomMembers, lockRoom } from '~/lib/db/room.server'
 import { group, groupMember } from '~/lib/db/schema'
+import { hasMeetupStarted } from '~/lib/room-time'
 import type { ConventionalActionResponse } from '~/lib/utils'
 
 import type { Route } from './+types/membership'
@@ -39,6 +40,9 @@ export async function action({
 		if (!room) return { err: '找不到房間' }
 
 		if (method === 'POST') {
+			if (hasMeetupStarted(room.startTime, new Date())) {
+				return { err: '已到飯局開始時間，不能再加入' }
+			}
 			const existing = await tx.query.groupMember.findFirst({
 				where: membership,
 			})

@@ -5,8 +5,13 @@ import { z } from 'zod'
 
 import { auth } from '~/lib/auth/auth.server'
 import { db } from '~/lib/db/db.server'
-import { countRoomMembers, hasOpenSeats, lockRoom } from '~/lib/db/room.server'
+import {
+	countRoomMembers,
+	isDiscoverableRoom,
+	lockRoom,
+} from '~/lib/db/room.server'
 import { group, groupMember, restaurant } from '~/lib/db/schema'
+import { hasMeetupStarted } from '~/lib/room-time'
 import type { ConventionalActionResponse } from '~/lib/utils'
 
 import type { Route } from './+types/group'
@@ -134,6 +139,9 @@ export async function action({
 		if (!selectedRestaurant) return { err: '找不到所選的餐廳' }
 
 		if (method === 'POST') {
+			if (hasMeetupStarted(values.startTime, new Date())) {
+				return { err: '新飯局的開始時間必須晚於現在' }
+			}
 			const [room] = await tx
 				.insert(group)
 				.values({ ...values, creatorId: userId })
@@ -149,6 +157,15 @@ export async function action({
 		if (!room) return { err: '找不到房間' }
 		if (room.creatorId !== userId) return { err: '只有房主可以編輯此房間' }
 
+		// The edit form returns minute precision. Preserve the original time when unchanged.
+		const originalTime = room.startTime
+		const unchangedTime =
+			originalTime !== null &&
+			Math.floor(originalTime.getTime() / 60_000) ===
+				Math.floor(values.startTime.getTime() / 60_000)
+		if (!unchangedTime && hasMeetupStarted(values.startTime, new Date())) {
+			return { err: '新的開始時間必須晚於現在' }
+		}
 		const memberCount = await countRoomMembers(tx, groupId)
 		if (values.numofPeople < memberCount)
 			return { err: '人數上限不能低於目前成員數' }
@@ -160,7 +177,11 @@ export async function action({
 				: room.status
 		const [updated] = await tx
 			.update(group)
-			.set({ ...values, status })
+			.set({
+				...values,
+				startTime: unchangedTime ? originalTime : values.startTime,
+				status,
+			})
 			.where(eq(group.id, groupId))
 			.returning()
 		return { msg: '群組已更新', data: updated }
@@ -172,7 +193,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 	if (!session) throw redirect('/auth')
 
 	if (params.id === 'all') {
-		const activeGroups = await db.query.group.findMany({ where: hasOpenSeats })
+		const activeGroups = await db.query.group.findMany({
+			where: isDiscoverableRoom,
+		})
 		return { activeGroups }
 	}
 	if (!z.string().uuid().safeParse(params.id).success)

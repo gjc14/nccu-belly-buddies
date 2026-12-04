@@ -104,6 +104,10 @@ export function RoomList({
 		)
 	}
 
+	if (groups.length === 0) {
+		return <p className="text-muted-foreground">目前沒有可加入的飯局。</p>
+	}
+
 	return (
 		<>
 			<div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">

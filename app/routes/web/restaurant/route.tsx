@@ -30,6 +30,7 @@ import { signInPath } from '~/lib/auth/return-to'
 import { db } from '~/lib/db/db.server'
 import { roomRelations } from '~/lib/db/room.server'
 import { group } from '~/lib/db/schema'
+import { hasMeetupStarted } from '~/lib/room-time'
 
 import type { action } from '../api/membership'
 import type { action as reportRoom } from '../api/report'
@@ -47,19 +48,39 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 		with: roomRelations,
 	})
 	if (!room) throw new Response(null, { status: 404 })
-	return { room, userId: session.user.id }
+	return {
+		room,
+		userId: session.user.id,
+		hasStarted: hasMeetupStarted(room.startTime, new Date()),
+	}
 }
 
 export default function RestaurantDetails({
 	loaderData,
 }: Route.ComponentProps) {
-	const { room, userId } = loaderData
+	const { room, userId, hasStarted } = loaderData
 	const fetcher = useFetcher<typeof action>()
 	const report = useFetcher<typeof reportRoom>()
 	const [reportOpen, setReportOpen] = useState(false)
 	useActionSuccess(report.state, report.data, () => setReportOpen(false))
 	const members = new Set(room.groupMembers.map(member => member.userId))
 	const isSubmitting = fetcher.state !== 'idle'
+	const isHost = room.creatorId === userId
+	const isMember = members.has(userId)
+	const isFull = members.size >= room.numofPeople
+	const isClosed = room.status !== 'active' && room.status !== 'full'
+	const canJoin = !hasStarted && !isHost && !isMember && !isFull && !isClosed
+	const joinLabel = isHost
+		? '你是房主'
+		: isMember
+			? '已加入'
+			: hasStarted
+				? '已到開始時間，停止加入'
+				: isClosed
+					? '此飯局不開放加入'
+					: isFull
+						? '名額已滿'
+						: '加入飯局'
 
 	return (
 		<AppShell>
@@ -146,8 +167,13 @@ export default function RestaurantDetails({
 										<span>
 											{room.startTime?.toLocaleString('zh-TW', {
 												timeZone: 'Asia/Taipei',
-											})}
+											}) ?? '時間未定'}
 										</span>
+										{hasStarted && (
+											<span className="ml-2 text-muted-foreground">
+												已到開始時間
+											</span>
+										)}
 									</div>
 									<div className="flex items-center text-sm">
 										<Users className="mr-2 h-4 w-4 opacity-70" />
@@ -168,15 +194,9 @@ export default function RestaurantDetails({
 												},
 											)
 										}
-										disabled={
-											isSubmitting ||
-											members.size >= room.numofPeople ||
-											room.creatorId === userId ||
-											members.has(userId) ||
-											(room.status !== 'active' && room.status !== 'full')
-										}
+										disabled={isSubmitting || !canJoin}
 									>
-										Join Meetup
+										{isSubmitting ? '加入中…' : joinLabel}
 									</Button>
 									{fetcher.state === 'idle' && fetcher.data && (
 										<p role="status">{fetcher.data.err || fetcher.data.msg}</p>

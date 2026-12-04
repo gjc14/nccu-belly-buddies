@@ -4,7 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 
 import { auth } from '~/lib/auth/auth.server'
 import { db } from '~/lib/db/db.server'
-import { hasOpenSeats, roomRelations } from '~/lib/db/room.server'
+import { isDiscoverableRoom, roomRelations } from '~/lib/db/room.server'
 import { rating } from '~/lib/db/schema'
 
 import type { Route } from './+types/route'
@@ -16,7 +16,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	if (!session) throw redirect('/auth')
 
 	const activeGroups = await db.query.group.findMany({
-		where: hasOpenSeats,
+		where: isDiscoverableRoom,
 		with: roomRelations,
 	})
 	const restaurantIds = [
