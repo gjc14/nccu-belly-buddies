@@ -11,6 +11,7 @@ export const bbWebRoutes = [
 		route('/', './routes/web/index/route.tsx'),
 		route('/restaurant/:id', './routes/web/restaurant/route.tsx'),
 		route('/my-rooms', './routes/web/my-rooms/route.tsx'),
+		route('/account', './routes/web/account/route.tsx'),
 	]),
 ] satisfies RouteConfig
 

@@ -20,6 +20,7 @@ import { RoomEditor } from './room-editor'
 const navItems = [
 	{ url: '/', label: '找飯局' },
 	{ url: '/my-rooms', label: '我的房間' },
+	{ url: '/account', label: '我的帳號' },
 ]
 
 function ShellMenu({

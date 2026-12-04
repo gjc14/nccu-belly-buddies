@@ -11,6 +11,7 @@ export function afterSignIn(request: Request) {
 	if (
 		next &&
 		(next === '/my-rooms' ||
+			next === '/account' ||
 			next.startsWith('/my-rooms?') ||
 			next.startsWith('/?') ||
 			/^\/restaurant\/[\da-f-]{36}$/i.test(next))

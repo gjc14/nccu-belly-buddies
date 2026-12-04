@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { PGlite } from '@electric-sql/pglite'
+import { betterAuth } from 'better-auth'
+import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { build } from 'esbuild'
@@ -38,7 +40,7 @@ const fixtures = {
   } } };`,
 }
 
-async function loadRoute(path) {
+async function loadRoute(path, overrides = {}) {
 	// Use the actual route and SQL. Replace only the session and database adapters.
 	const bundle = await build({
 		absWorkingDir: root,
@@ -60,7 +62,7 @@ async function loadRoute(path) {
 						}),
 					)
 					context.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({
-						contents: fixtures[args.path],
+						contents: overrides[args.path] ?? fixtures[args.path],
 					}))
 				},
 			},
@@ -492,5 +494,86 @@ test('the targeted upgrade is repeatable and never deletes existing meetups', as
 				reason: '升級後測試',
 			})
 			.returning(),
+	)
+})
+
+test('account updates only the signed-in user through Better Auth and forwards session cookies', async t => {
+	const { db } = await openDatabase(t)
+	const origin = 'http://offline.invalid'
+	const auth = betterAuth({
+		baseURL: origin,
+		secret: 'isolated-test-value-not-a-deployment-secret',
+		database: drizzleAdapter(db, { provider: 'pg' }),
+		emailAndPassword: { enabled: true },
+	})
+	const key = Symbol.for('belly-buddy-test-auth')
+	globalThis[key] = auth
+	t.after(() => {
+		delete globalThis[key]
+	})
+	const account = await loadRoute('app/routes/web/account/route.tsx', {
+		'~/lib/auth/auth.server':
+			'export const auth = globalThis[Symbol.for("belly-buddy-test-auth")];',
+	})
+	const email = 'nickname-test@offline.invalid'
+	const signedUp = await auth.api.signUpEmail({
+		body: {
+			name: '原暱稱',
+			email,
+			password: 'ephemeral-account-test-password',
+		},
+		asResponse: true,
+	})
+	assert.equal(signedUp.status, 200)
+	const cookie = signedUp.headers
+		.getSetCookie()
+		.map(item => item.split(';', 1)[0])
+		.join('; ')
+	assert.ok(cookie)
+	const submit = (fields, headers = {}) =>
+		account.action({
+			request: new Request(origin + '/account', {
+				method: 'POST',
+				headers,
+				body: new URLSearchParams(fields),
+			}),
+		})
+
+	await assert.rejects(
+		submit(
+			{ name: '跨站修改' },
+			{
+				Cookie: cookie,
+				Origin: 'https://external.invalid',
+			},
+		),
+		response => response.status === 403,
+	)
+	await assert.rejects(
+		submit({ name: '未登入' }),
+		response =>
+			response.status === 302 &&
+			response.headers.get('location') === '/auth?next=%2Faccount',
+	)
+	assert.match((await submit({ name: '  ' }, { Cookie: cookie })).err, /暱稱/)
+	const result = await submit(
+		{
+			name: ' 新暱稱 ',
+			id: 'host',
+			email: 'ignored@offline.invalid',
+			role: 'admin',
+		},
+		{ Cookie: cookie, Origin: origin },
+	)
+	assert.equal(result.data.msg, '暱稱已更新')
+	assert.ok(result.init.headers.getSetCookie().length)
+	const updated = await db.query.user.findFirst({
+		where: eq(schema.user.email, email),
+	})
+	assert.equal(updated.name, '新暱稱')
+	assert.notEqual(updated.role, 'admin')
+	assert.equal(
+		(await db.query.user.findFirst({ where: eq(schema.user.id, 'host') })).name,
+		'host',
 	)
 })
